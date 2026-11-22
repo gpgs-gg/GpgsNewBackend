@@ -71,11 +71,11 @@ const bankTransactionSchema = new mongoose.Schema(
       index: true,
     },
 
-    expenseCategory: {
-      type: String,
-      default: "",
-      index: true,
+   expenseCategory: {
+      type: [String],
+      default: [],
     },
+    
     expenseType: {
       type: String,
       default: "",

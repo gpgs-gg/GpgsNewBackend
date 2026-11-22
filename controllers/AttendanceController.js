@@ -669,9 +669,7 @@ const getMyAttendance = async (req, res) => {
     const { employee } = await getAuthenticatedEmployee(req.user?._id);
 
     const page = Math.max(Number(req.query.page) || 1, 1);
-
     const limit = Math.min(Number(req.query.limit) || 10, 100);
-
     const skip = (page - 1) * limit;
 
     const query = {
@@ -789,6 +787,63 @@ const getAllAttendance = async (req, res) => {
 
     const query = {};
 
+
+    // ==========================================
+    // LOGGED-IN USER DEPARTMENT ACCESS
+    // ==========================================
+    const user = req.user;
+
+    let department = "";
+    let designation = "";
+    if (user?.employeeId) {
+      const employee = await Employee.findById(user.employeeId)
+        .select("teamCode department designation")
+        .lean();
+
+      teamCode = employee?.teamCode || "";
+      department = employee?.department || "";
+      designation = employee?.designation || "";
+    }
+
+    const role = req.user?.role?.toLowerCase();
+    const normalizedDesignation = designation.toLowerCase();
+    const normalizedDepartment = department.trim();
+
+    const employeeIdFilters = [];
+
+    // MANAGER: Restrict attendance to their department
+    // ==========================================
+    // MANAGER DEPARTMENT ACCESS
+    // ==========================================
+
+    if (role === "employee" && normalizedDesignation === "manager") {
+      if (!normalizedDepartment) {
+        return res.status(403).json({
+          success: false,
+          message: "Manager department not configured",
+        });
+      }
+
+      if (normalizedDepartment.toLowerCase() === "management") {
+        // Access to all departments
+      } else {
+        const departmentEmployees = await Employee.find({
+          department: {
+            $regex: `^${normalizedDepartment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+            $options: "i",
+          },
+        }).select("_id");
+
+        const departmentEmployeeIds = departmentEmployees.map(
+          (employee) => employee._id,
+        );
+
+        employeeIdFilters.push({
+          $in: departmentEmployeeIds,
+        });
+      }
+    }
+
     // ==================================================
     // EMPLOYEE FILTER
     // ==================================================
@@ -801,7 +856,7 @@ const getAllAttendance = async (req, res) => {
         });
       }
 
-      query.employeeId = req.query.employeeId;
+      employeeIdFilters.push(new mongoose.Types.ObjectId(req.query.employeeId));
     }
     // ==================================================
     // DEPARTMENT FILTER
@@ -819,9 +874,9 @@ const getAllAttendance = async (req, res) => {
 
       const employeeIds = matchingEmployees.map((employee) => employee._id);
 
-      query.employeeId = {
+      employeeIdFilters.push({
         $in: employeeIds,
-      };
+      });
     }
     // ==================================================
     // STATUS FILTER
@@ -884,10 +939,19 @@ const getAllAttendance = async (req, res) => {
 
       const employeeIds = matchingEmployees.map((employee) => employee._id);
 
-      query.employeeId = {
+      employeeIdFilters.push({
         $in: employeeIds,
-      };
+      });
     }
+    // ==========================================
+    // APPLY ALL EMPLOYEE FILTERS
+    // ==========================================
+    if (employeeIdFilters.length > 0) {
+      query.$and = employeeIdFilters.map((condition) => ({
+        employeeId: condition,
+      }));
+    }
+
 
     // ==================================================
     // EXACT DATE FILTER
@@ -1014,6 +1078,9 @@ const getAllAttendance = async (req, res) => {
     });
   }
 };
+
+
+
 // ======================================================
 // 6. GET ATTENDANCE BY ID
 // ======================================================
@@ -1336,9 +1403,8 @@ const createOrRegularizeAttendance = async (req, res) => {
     if (uploadedDocuments.length > 0) {
       attendance.workLogs.push(
         createWorkLog({
-          message: `${uploadedDocuments.length} supporting document${
-            uploadedDocuments.length > 1 ? "s" : ""
-          } added`,
+          message: `${uploadedDocuments.length} supporting document${uploadedDocuments.length > 1 ? "s" : ""
+            } added`,
           createdBy: user,
         }),
       );
@@ -1386,8 +1452,7 @@ const createOrRegularizeAttendance = async (req, res) => {
 
     if (uploadedDocuments.length > 0) {
       changes.push(
-        `${uploadedDocuments.length} supporting document${
-          uploadedDocuments.length > 1 ? "s" : ""
+        `${uploadedDocuments.length} supporting document${uploadedDocuments.length > 1 ? "s" : ""
         } added`,
       );
     }

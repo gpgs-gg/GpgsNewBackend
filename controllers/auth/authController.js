@@ -230,6 +230,9 @@ const getCurrentUser = asyncHandler(async (req, res) => {
     },
   });
 });
+
+
+
 // const getCurrentUser = asyncHandler(async (req, res) => {
 //   const user = req.user;
 //   let teamCode = "";

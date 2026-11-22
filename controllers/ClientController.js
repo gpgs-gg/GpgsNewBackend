@@ -2101,6 +2101,7 @@ exports.deleteClient = async (req, res) => {
 };
 
 exports.getNoticeClients = async (req, res) => {
+  
   try {
     const page = Math.max(Number(req.query.page) || 1, 1);
     const limit = Math.max(Number(req.query.limit) || 10, 1);
@@ -2114,16 +2115,16 @@ exports.getNoticeClients = async (req, res) => {
     const sortQuery =
       req.query.hasCvd === "true"
         ? {
-          propertyCode: 1,
-        bedNoSort: 1,
+        //   propertyCode: 1,
+        // bedNoSort: 1,
             clientVacatingDate: 1,
             noticeLastDate: 1,
             fullName: 1,
             _id: 1,
           }
         : {
-          propertyCode: 1,
-        bedNoSort: 1,
+        //   propertyCode: 1,
+        // bedNoSort: 1,
             noticeLastDate: 1,
             fullName: 1,
             _id: 1,
@@ -2403,14 +2404,14 @@ exports.getNoticeClients = async (req, res) => {
           roomNo: "$bed.roomNo",
           bedNo: "$bed.bedNo",
           // Numeric Bed Sorting
-          bedNoSort: {
-            $convert: {
-              input: "$bed.bedNo",
-              to: "double",
-              onError: 999999999,
-              onNull: 999999999,
-            },
-          },
+          // bedNoSort: {
+          //   $convert: {
+          //     input: "$bed.bedNo",
+          //     to: "double",
+          //     onError: 999999999,
+          //     onNull: 999999999,
+          //   },
+          // },
 
           // ========================================
           // FNF

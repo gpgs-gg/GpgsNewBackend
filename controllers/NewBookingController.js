@@ -498,11 +498,14 @@ exports.getAllBookings = async (req, res) => {
     }
 
     // ================= Global Search =================
-    if (search) {
+ if (search?.trim()) {
       const searchText = search.trim();
-      const searchRegex = new RegExp(searchText, "i");
+      const searchRegex = new RegExp(
+        searchText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+        "i",
+      );
 
-      // Find matching properties
+      // Find matching properties by Property Code and Location
       const matchingProperties = await Property.find({
         $or: [{ propertyCode: searchRegex }, { propertyLocation: searchRegex }],
       }).select("_id");
@@ -515,18 +518,26 @@ exports.getAllBookings = async (req, res) => {
       const propertyIds = matchingProperties.map((p) => p._id);
       const bedIds = matchingBeds.map((b) => b._id);
 
-      filter.$or = [
+      const searchConditions = [
         { fullName: searchRegex },
         { callingNo: searchRegex },
         { whatsappNo: searchRegex },
 
+        // Booking Amount
+        ...(Number.isFinite(Number(searchText)) && searchText !== ""
+          ? [{ bookingAmount: Number(searchText) }]
+          : []),
+
+        // Property Code / Property Location
         { propertyId: { $in: propertyIds } },
         { temporaryPropertyId: { $in: propertyIds } },
 
+        // Bed Number / Room Number
         { bedId: { $in: bedIds } },
         { temporaryBedId: { $in: bedIds } },
-        { bookingAmount: Number(searchText) },
       ];
+
+      filter.$or = searchConditions;
     }
 
     // Pagination

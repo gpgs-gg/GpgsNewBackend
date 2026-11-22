@@ -169,6 +169,19 @@ const getElectricityBillData = asyncHandler(async (req, res) => {
         reviewer,
     } = req.query;
 
+    // ==========================================
+    // MULTIPLE EB CYCLE FILTER
+    // ==========================================
+    const rawCycles = req.query.EBCycle ?? req.query["EBCycle[]"];
+
+    const cycles = (
+        Array.isArray(rawCycles) ? rawCycles : rawCycles ? [rawCycles] : []
+    )
+        .flatMap((value) => String(value).split(","))
+        .map((value) => Number(value.trim()))
+        .filter((value) => Number.isInteger(value) && value >= 1 && value <= 31);
+
+
     const propertyQuery = {};
 
     if (search?.trim()) {
@@ -182,41 +195,46 @@ const getElectricityBillData = asyncHandler(async (req, res) => {
         propertyQuery.propertyCode = propertyCode.trim();
     }
 
+// Filter properties by multiple EB cycles
+  if (cycles.length > 0) {
+    propertyQuery["utility.ebStartCycle"] = {
+      $in: cycles,
+    };
+  }
 
+    let properties = await Property.find(propertyQuery)
+        .sort({ createdAt: -1 })
+        .lean();
 
-let properties = await Property.find(propertyQuery)
-    .sort({ createdAt: -1 })
-    .lean();
+    // Get Property Sequence
+    const propertyCodes = properties.map(
+        (property) => property.propertyCode
+    );
 
-// Get Property Sequence
-const propertyCodes = properties.map(
-    (property) => property.propertyCode
-);
+    const propertySequences = await PropertySequence.find({
+        propertyCode: { $in: propertyCodes },
+    })
+        .select("propertyCode sequence")
+        .lean();
 
-const propertySequences = await PropertySequence.find({
-    propertyCode: { $in: propertyCodes },
-})
-    .select("propertyCode sequence")
-    .lean();
+    // Create sequence map
+    const sequenceMap = new Map(
+        propertySequences.map((item) => [
+            item.propertyCode,
+            item.sequence,
+        ])
+    );
 
-// Create sequence map
-const sequenceMap = new Map(
-    propertySequences.map((item) => [
-        item.propertyCode,
-        item.sequence,
-    ])
-);
+    // Sort properties according to sequence
+    properties.sort((a, b) => {
+        const sequenceA =
+            sequenceMap.get(a.propertyCode) ?? Infinity;
 
-// Sort properties according to sequence
-properties.sort((a, b) => {
-    const sequenceA =
-        sequenceMap.get(a.propertyCode) ?? Infinity;
+        const sequenceB =
+            sequenceMap.get(b.propertyCode) ?? Infinity;
 
-    const sequenceB =
-        sequenceMap.get(b.propertyCode) ?? Infinity;
-
-    return sequenceA - sequenceB;
-});
+        return sequenceA - sequenceB;
+    });
 
     if (!properties.length) {
         return res.status(200).json({
@@ -241,9 +259,16 @@ properties.sort((a, b) => {
         billingMonth,
         propertyId: { $in: propertyIds },
     };
-if (EBCycle?.trim()) {
-  monthlyQuery.EBCycle = EBCycle.trim();
-}
+
+
+    // Filter properties by multiple EB cycles
+    if (cycles.length > 0) {
+        propertyQuery["utility.ebStartCycle"] = {
+            $in: cycles,
+        };
+    }
+
+
     if (status?.trim()) {
         monthlyQuery.status = status.trim();
     }
@@ -271,8 +296,10 @@ if (EBCycle?.trim()) {
 
     let filteredProperties = properties;
 
-    const hasMonthlyFilters =
-        status || ebPaidStatus|| EBCycle || assignee || reviewer;
+    const hasMonthlyFilters = Boolean(
+        status || ebPaidStatus || EBCycle || assignee || reviewer
+    );
+        
 
     if (hasMonthlyFilters) {
         filteredProperties = properties.filter((property) =>
@@ -643,6 +670,8 @@ const bulkTransferElectricityBill = asyncHandler(async (req, res) => {
         transferredCount,
     });
 });
+
+
 module.exports = {
     getElectricityBillData,
     updateElectricityBillData,

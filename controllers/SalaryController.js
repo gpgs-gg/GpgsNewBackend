@@ -16,7 +16,7 @@ const COMPANY_TIMEZONE = "Asia/Kolkata";
 // ============================================================
 
 const roundAmount = (amount) => {
-  return Math.round((Number(amount) || 0) * 100) / 100;
+  return Math.round(Number(amount) || 0);
 };
 
 const getDaysInMonth = (month, year) => {
@@ -132,63 +132,33 @@ const calculatePayableSalary = ({
   publicHolidayDays = 0,
   perDaySalary = 0,
   adjustedAmount = 0,
+  deductedAmount = 0,
 }) => {
   const dailySalary = Number(perDaySalary) || 0;
   const adjustment = Number(adjustedAmount) || 0;
-
-  // ==========================================================
-  // ACTUAL PRESENT DAYS
-  // ==========================================================
+  const paymentDeduction = Number(deductedAmount) || 0;
 
   const totalPresentDays = calculatePresentDays(attendance);
 
-  // ==========================================================
-  // PAID LEAVE DAYS
-  // ==========================================================
-
   const normalizedPaidLeaveDays = Math.max(Number(paidLeaveDays) || 0, 0);
-
-  // ==========================================================
-  // PUBLIC HOLIDAY DAYS
-  // ==========================================================
 
   const normalizedPublicHolidayDays = Math.max(
     Number(publicHolidayDays) || 0,
     0,
   );
 
-  // ==========================================================
-  // TOTAL PAYABLE DAYS
-  // ==========================================================
-  //
-  // ONLY:
-  //
-  // Actual Present Days
-  // + Paid Leave Days
-  // + Public Holiday Days
-  //
-  // Weekly offs are NOT included.
-  // Absent days are NOT included.
-  // ==========================================================
-
   const totalPayableDays =
     totalPresentDays + normalizedPaidLeaveDays + normalizedPublicHolidayDays;
 
-  // ==========================================================
-  // PAYABLE SALARY
-  // ==========================================================
-
-  const payableSalary = totalPayableDays * dailySalary + adjustment;
+  // Salary + perks - salary deductions - payment deductions
+  const payableSalary =
+    totalPayableDays * dailySalary + adjustment - paymentDeduction;
 
   return {
     totalPresentDays: roundAmount(totalPresentDays),
-
     paidLeaveDays: roundAmount(normalizedPaidLeaveDays),
-
     publicHolidayDays: roundAmount(normalizedPublicHolidayDays),
-
     totalPayableDays: roundAmount(Math.max(totalPayableDays, 0)),
-
     payableSalary: roundAmount(Math.max(payableSalary, 0)),
   };
 };
@@ -299,6 +269,7 @@ const calculateSalaryData = ({
   publicHolidayDays = 0,
   monthlySalary = 0,
   adjustedAmount = 0,
+  deductedAmount = 0,
   paidAmount = 0,
   previousDue = 0,
   month,
@@ -343,6 +314,7 @@ const calculateSalaryData = ({
     perDaySalary,
     adjustedAmount: normalizedAdjustedAmount,
     totalDaysInMonth,
+    deductedAmount,
     month,
     year,
   });
@@ -711,6 +683,7 @@ const monthlySalary =
         monthlySalary,
         adjustedAmount: salary.adjustedAmount || 0,
         paidAmount: salary.paidAmount || 0,
+        deductedAmount: salary.paidAmountDetails?.deductedAmount?.amount || 0,
         previousDue: previousMonthDue,
         month: selectedMonth,
         year: selectedYear,
@@ -944,6 +917,7 @@ const monthlySalary =
     monthlySalary,
     adjustedAmount: salary?.adjustedAmount || 0,
     paidAmount: salary?.paidAmount || 0,
+    deductedAmount: salary?.paidAmountDetails?.deductedAmount?.amount || 0,
     previousDue: previousMonthDue,
     month: salaryMonth,
     year: salaryYear,
@@ -1497,7 +1471,9 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
   // FINAL PAID AMOUNT
   // ============================================================
 
-  salary.paidAmount = roundAmount(totalAdvanceAmount - deductedAmount);
+  // Paid amount = actual total advances/payments.
+  // Deduction will be subtracted from payable salary.
+  salary.paidAmount = roundAmount(totalAdvanceAmount);
   // ============================================================
   // PREVIOUS DUE
   // ============================================================
@@ -1745,6 +1721,7 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
   });
 });
 
+
 const getEmployeeExistingSalaries = asyncHandler(async (req, res) => {
   const { employeeId } = req.query;
 
@@ -1786,19 +1763,119 @@ const getEmployeeExistingSalaries = asyncHandler(async (req, res) => {
     .lean();
 
   // --------------------------------------------------------
+  // RECALCULATE EACH EXISTING SALARY
+  // --------------------------------------------------------
+
+  const calculatedSalaries = await Promise.all(
+    salaries.map(async (salary) => {
+      // GET ATTENDANCE FOR THIS SALARY MONTH
+      const attendance = await getEmployeeMonthlyAttendance(
+        employee._id,
+        salary.month,
+        salary.year,
+      );
+
+      // MONTHLY SALARY
+      const monthlySalary =
+        Number(salary.monthlySalary) > 0
+          ? Number(salary.monthlySalary)
+          : Number(employee.salary) || 0;
+
+      // PER DAY SALARY
+      const perDaySalary =
+        salary.perDaySalary !== undefined &&
+        salary.perDaySalary !== null &&
+        Number.isFinite(Number(salary.perDaySalary)) &&
+        Number(salary.perDaySalary) > 0
+          ? Number(salary.perDaySalary)
+          : calculatePerDaySalary(monthlySalary, salary.month, salary.year);
+
+      // DEDUCTED AMOUNT
+      const deductedAmount =
+        Number(salary.paidAmountDetails?.deductedAmount?.amount) || 0;
+
+      // PREVIOUS DUE
+      const previousDue = Number(salary.previousDue) || 0;
+
+      // RECALCULATE SALARY
+      const calculated = calculateSalaryData({
+        attendance,
+
+        paidLeaveDays: salary.paidLeaveDays || 0,
+
+        publicHolidayDays: salary.publicHolidayDays || 0,
+
+        monthlySalary,
+
+        adjustedAmount: salary.adjustedAmount || 0,
+
+        paidAmount: salary.paidAmount || 0,
+
+        // IMPORTANT: SUBTRACT DEDUCTED AMOUNT
+        deductedAmount,
+
+        previousDue,
+
+        month: salary.month,
+
+        year: salary.year,
+
+        perDaySalary,
+      });
+
+      return {
+        ...salary,
+
+        employeeId: employee.employeeId,
+
+        employeeName: employee.employeeName,
+
+        attendance,
+
+        attendanceByDay: createAttendanceByDay(attendance),
+
+        totalPresentDays: calculated.totalPresentDays,
+
+        monthlySalary: calculated.monthlySalary,
+
+        perDaySalary: calculated.perDaySalary,
+
+        totalDays: calculated.totalDaysInMonth,
+
+        totalPayableDays: calculated.totalPayableDays,
+
+        payableSalary: calculated.payableSalary,
+
+        adjustedAmount: calculated.adjustedAmount,
+
+        paidAmount: calculated.paidAmount,
+
+        previousDue: calculated.previousDue,
+
+        currentDue: calculated.currentDue,
+      };
+    }),
+  );
+
+  // --------------------------------------------------------
   // RESPONSE
   // --------------------------------------------------------
 
   return res.status(200).json({
     success: true,
+
     data: {
       employeeId: employee.employeeId,
+
       employeeName: employee.employeeName,
-      salaries,
-      totalRecords: salaries.length,
+
+      salaries: calculatedSalaries,
+
+      totalRecords: calculatedSalaries.length,
     },
   });
 });
+
 // ============================================================
 // EXPORTS
 // ============================================================
