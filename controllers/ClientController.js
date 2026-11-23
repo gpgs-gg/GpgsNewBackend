@@ -1483,6 +1483,103 @@ exports.updateClient = async (req, res) => {
       stayType: client.stayType,
     };
 
+
+
+
+// ============================================================
+// CHECK BED AVAILABILITY WHEN EXISTING CVD IS EXTENDED
+// ============================================================
+
+const oldCVD = client.clientVacatingDate;
+const newCVD = req.body.clientVacatingDate;
+
+
+
+const getDateOnly = (value) => {
+  if (!value) return null;
+
+  const parts = String(value).trim().split("-").map(Number);
+
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
+    return null;
+  }
+
+  let day, month, year;
+
+  if (parts[0] > 999) {
+    // YYYY-MM-DD
+    [year, month, day] = parts;
+  } else {
+    // DD-MM-YYYY
+    [day, month, year] = parts;
+  }
+
+  if (!day || !month || !year) return null;
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    date.getUTCDate() !== day ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCFullYear() !== year
+  ) {
+    return null;
+  }
+
+  return date.getTime();
+};
+
+
+
+const oldCVDTime = getDateOnly(oldCVD);
+const newCVDTime = getDateOnly(newCVD);
+
+// Only check when an existing CVD is extended
+if (
+  oldCVDTime !== null &&
+  newCVDTime !== null &&
+  newCVDTime > oldCVDTime
+) {
+  const extensionStart = oldCVDTime + 86400000;
+
+  const bedId = client.bedId?._id || client.bedId;
+
+  // Find other bookings on the same bed
+  const otherClients = await Client.find({
+    bedId,
+    _id: { $ne: client._id },
+    isBookingCancelled: { $ne: true },
+  }).select("clientDoj clientVacatingDate");
+
+  // Check overlapping booking dates
+  const bedNotAvailable = otherClients.some((other) => {
+    const otherDOJ = getDateOnly(other.clientDoj);
+    const otherCVD = getDateOnly(other.clientVacatingDate);
+
+    const bookingStart =
+      otherDOJ !== null ? otherDOJ : Number.NEGATIVE_INFINITY;
+
+    const bookingEnd =
+      otherCVD !== null ? otherCVD : Number.POSITIVE_INFINITY;
+
+    return (
+      bookingStart <= newCVDTime &&
+      bookingEnd >= extensionStart
+    );
+  });
+
+  if (bedNotAvailable) {
+    return res.status(409).json({
+      success: false,
+      noticeDisabled: true,
+      message:
+        "Bed is not available for the selected CVD extension period.",
+    });
+  }
+}
+
+
+
     // Temporary -> Permanent
 
     if (client.stayType === "T. Booked" && req.body.stayType === "P. Booked") {

@@ -75,7 +75,12 @@ const clientRentHistorySchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
-
+  ebDailyUpdates: [
+    {
+        date: String,
+        amount: Number,
+    },
+],
     parkingCharges: {
       type: Number,
       default: 0,

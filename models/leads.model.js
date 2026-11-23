@@ -41,7 +41,6 @@ const LeadSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      index: true,
     },
 
     WhatsAppNo: {
@@ -140,7 +139,7 @@ LeadSchema.index({ createdAt: -1 });
 
 // Prevent duplicate active lead for same CallingNo + Date
 LeadSchema.index(
-  { CallingNo: 1, Date: 1 },
+  { CallingNo: 1 },
   {
     unique: true,
     partialFilterExpression: {

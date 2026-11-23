@@ -630,12 +630,58 @@ const updateEBAmountInRentHistory = async (req, res) => {
             }
 
             // =================================================
-            // UPDATE EB AMOUNT IN LATEST HISTORY
+            // UPDATE EB AMOUNT - SAME DAY REPLACE / NEXT DAY ADD
             // =================================================
 
-            latestRentHistory.ebAmt =
-                ebAmount;
+            const today = new Intl.DateTimeFormat("en-CA", {
+                timeZone: "Asia/Kolkata",
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit",
+            }).format(new Date());
 
+            const dailyUpdates =
+                latestRentHistory.ebDailyUpdates || [];
+
+            // Find today's previous EB update
+            const todayIndex = dailyUpdates.findIndex(
+                (item) => item.date === today
+            );
+
+            let finalEBAmount;
+
+            if (todayIndex !== -1) {
+
+                // SAME DAY: Replace previous EB amount
+
+                const previousAmount = Number(
+                    dailyUpdates[todayIndex].amount || 0
+                );
+
+                finalEBAmount =
+                    Number(latestRentHistory.ebAmt || 0) -
+                    previousAmount +
+                    ebAmount;
+
+                dailyUpdates[todayIndex].amount = ebAmount;
+
+            } else {
+
+                // DIFFERENT DAY: Add new EB amount
+
+                finalEBAmount =
+                    Number(latestRentHistory.ebAmt || 0) +
+                    ebAmount;
+
+                dailyUpdates.push({
+                    date: today,
+                    amount: ebAmount,
+                });
+            }
+
+            latestRentHistory.ebDailyUpdates = dailyUpdates;
+
+            latestRentHistory.ebAmt = finalEBAmount;
             // =================================================
             // RENT DIVIDER
             // =================================================
@@ -672,7 +718,7 @@ const updateEBAmountInRentHistory = async (req, res) => {
                         latestRentHistory.previousDue,
 
                     // UPDATED EB
-                    ebAmt: ebAmount,
+                    ebAmt: finalEBAmount,
 
                     flatEB:
                         latestRentHistory.flatEB,
