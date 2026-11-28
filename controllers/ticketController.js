@@ -61,40 +61,38 @@ const createTicket = asyncHandler(async (req, res) => {
   });
 });
 
+
 const getAllTickets = asyncHandler(async (req, res) => {
   const page = Math.max(Number(req.query.page) || 1, 1);
   const limit = Math.max(Number(req.query.limit) || 10, 1);
   const skip = (page - 1) * limit;
 
   const query = {};
+
   const getFilterValue = (value) => {
     if (value && typeof value === "object") {
       return value.value ?? value.label ?? "";
     }
-
     return value;
   };
 
- if (req.query.search?.trim()) {
-   const searchRegex = {
-     $regex: req.query.search.trim(),
-     $options: "i",
-   };
+  // Search
+  if (req.query.search?.trim()) {
+    const searchRegex = {
+      $regex: req.query.search.trim(),
+      $options: "i",
+    };
 
-   query.$or = [
-     { ticketId: searchRegex },
-     { title: searchRegex },
-     { description: searchRegex },
+    query.$or = [
+      { ticketId: searchRegex },
+      { title: searchRegex },
+      { description: searchRegex },
+      { createdBy: searchRegex },
+      { createdByName: searchRegex },
+    ];
+  }
 
-     // Created By search
-     { createdBy: searchRegex },
-     { createdByName: searchRegex },
-
-     // Property search
-     { "propertyId.propertyCode": searchRegex },
-     { "propertyId.propertyLocation": searchRegex },
-   ];
- }
+  // Created By
   if (req.query.createdBy) {
     const createdBy = getFilterValue(req.query.createdBy);
 
@@ -108,7 +106,9 @@ const getAllTickets = asyncHandler(async (req, res) => {
       },
     ];
   }
-const rawStatus = req.query.status ?? req.query["status[]"];
+
+  // Status
+  const rawStatus = req.query.status ?? req.query["status[]"];
 
   if (rawStatus) {
     const statuses = (Array.isArray(rawStatus) ? rawStatus : [rawStatus])
@@ -116,39 +116,29 @@ const rawStatus = req.query.status ?? req.query["status[]"];
       .map((status) => status.trim())
       .filter(Boolean);
 
-    if (statuses.length > 0) {
+    if (statuses.length) {
       query.status = { $in: statuses };
     }
   }
 
-  if (req.query.priority) {
-    query.priority = getFilterValue(req.query.priority);
-  }
+  // Other filters
+  const filters = [
+    "priority",
+    "category",
+    "department",
+    "assignee",
+    "customerImpacted",
+    "escalated",
+    "manager",
+  ];
 
-  if (req.query.category) {
-    query.category = getFilterValue(req.query.category);
-  }
+  filters.forEach((field) => {
+    if (req.query[field] !== undefined && req.query[field] !== "") {
+      query[field] = getFilterValue(req.query[field]);
+    }
+  });
 
-  if (req.query.department) {
-    query.department = getFilterValue(req.query.department);
-  }
-
-  if (req.query.assignee) {
-    query.assignee = getFilterValue(req.query.assignee);
-  }
-
-  if (req.query.customerImpacted) {
-    query.customerImpacted = getFilterValue(req.query.customerImpacted);
-  }
-
-  if (req.query.escalated) {
-    query.escalated = getFilterValue(req.query.escalated);
-  }
-
-  if (req.query.manager) {
-    query.manager = getFilterValue(req.query.manager);
-  }
-
+  // Late Status
   if (req.query.lateStatus === "LateAcknowledged") {
     query.lateAcknowledged = "Yes";
   }
@@ -157,6 +147,7 @@ const rawStatus = req.query.status ?? req.query["status[]"];
     query.lateResolved = "Yes";
   }
 
+  // Date Filter
   if (req.query.dateFrom || req.query.dateTo) {
     query.createdAt = {};
 
@@ -177,99 +168,129 @@ const rawStatus = req.query.status ?? req.query["status[]"];
     }
   }
 
+  // Property Filters
   if (req.query.propertyCode) {
-    const propertyCode = getFilterValue(req.query.propertyCode);
-
     query["propertyId.propertyCode"] = {
-      $regex: propertyCode,
+      $regex: getFilterValue(req.query.propertyCode),
       $options: "i",
     };
   }
 
   if (req.query.propertyLocation) {
-    const propertyLocation = getFilterValue(req.query.propertyLocation);
-
     query["propertyId.propertyLocation"] = {
-      $regex: propertyLocation,
+      $regex: getFilterValue(req.query.propertyLocation),
       $options: "i",
     };
   }
 
-  const pipeline = [
-    {
-      $lookup: {
-        from: "properties",
-        let: { propertyId: "$propertyId" },
-        pipeline: [
-          {
-            $match: {
-              $expr: {
-                $eq: ["$_id", "$$propertyId"],
+  const hasPropertyFilter =
+    !!req.query.propertyCode || !!req.query.propertyLocation;
+
+  const pipeline = [];
+
+  // Property lookup only when required for filtering
+  if (hasPropertyFilter || req.query.search?.trim()) {
+    pipeline.push(
+      {
+        $lookup: {
+          from: "properties",
+          localField: "propertyId",
+          foreignField: "_id",
+          pipeline: [
+            {
+              $project: {
+                propertyCode: 1,
+                propertyLocation: 1,
               },
+            },
+          ],
+          as: "propertyData",
+        },
+      },
+      {
+        $unwind: {
+          path: "$propertyData",
+          preserveNullAndEmptyArrays: true,
+        },
+      }
+    );
+  }
+
+  // Search property fields
+  if (req.query.search?.trim()) {
+    const searchRegex = {
+      $regex: req.query.search.trim(),
+      $options: "i",
+    };
+
+    query.$or.push(
+      { "propertyData.propertyCode": searchRegex },
+      { "propertyData.propertyLocation": searchRegex }
+    );
+  }
+
+  // Property filters
+  if (hasPropertyFilter) {
+    if (req.query.propertyCode) {
+      query["propertyData.propertyCode"] = {
+        $regex: getFilterValue(req.query.propertyCode),
+        $options: "i",
+      };
+    }
+
+    if (req.query.propertyLocation) {
+      query["propertyData.propertyLocation"] = {
+        $regex: getFilterValue(req.query.propertyLocation),
+        $options: "i",
+      };
+    }
+  }
+
+  pipeline.push(
+    { $match: query },
+    {
+      $facet: {
+        data: [
+          { $sort: { createdAt: -1, _id: -1 } },
+          { $skip: skip },
+          { $limit: limit },
+
+          // Lookup only paginated tickets
+          {
+            $lookup: {
+              from: "properties",
+              localField: "propertyId",
+              foreignField: "_id",
+              pipeline: [
+                {
+                  $project: {
+                    _id: 1,
+                    propertyCode: 1,
+                    propertyLocation: 1,
+                  },
+                },
+              ],
+              as: "propertyId",
             },
           },
           {
-            $project: {
-              _id: 1,
-              propertyCode: 1,
-              propertyLocation: 1,
+            $unwind: {
+              path: "$propertyId",
+              preserveNullAndEmptyArrays: true,
             },
           },
         ],
-        as: "propertyId",
-      },
-    },
-    {
-      $unwind: {
-        path: "$propertyId",
-        preserveNullAndEmptyArrays: true,
-      },
-    },
-    { $match: query },
-    { $sort: { createdAt: -1, _id: -1 } },
-    { $skip: skip },
-    { $limit: limit },
-  ];
-
-  const tickets = await Ticket.aggregate(pipeline);
-
-  const countPipeline = [
-    {
-      $lookup: {
-        from: "properties",
-        let: { propertyId: "$propertyId" },
-        pipeline: [
-          {
-            $match: {
-              $expr: {
-                $eq: ["$_id", "$$propertyId"],
-              },
-            },
-          },
-          {
-            $project: {
-              _id: 1,
-              propertyCode: 1,
-              propertyLocation: 1,
-            },
-          },
+        totalCount: [
+          { $count: "total" },
         ],
-        as: "propertyId",
       },
-    },
-    {
-      $unwind: {
-        path: "$propertyId",
-        preserveNullAndEmptyArrays: true,
-      },
-    },
-    { $match: query },
-    { $count: "total" },
-  ];
+    }
+  );
 
-  const countResult = await Ticket.aggregate(countPipeline);
+  const result = await Ticket.aggregate(pipeline);
 
-  const totalRecords = countResult[0]?.total || 0;
+  const tickets = result[0]?.data || [];
+  const totalRecords = result[0]?.totalCount[0]?.total || 0;
   const totalPages = Math.ceil(totalRecords / limit);
 
   res.status(200).json({
@@ -284,6 +305,7 @@ const rawStatus = req.query.status ?? req.query["status[]"];
     data: tickets,
   });
 });
+
 
 
 

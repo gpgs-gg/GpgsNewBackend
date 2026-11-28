@@ -69,24 +69,18 @@ const getPreviousMonthYear = (month, year) => {
 // ============================================================
 // CALCULATE PRESENT DAYS (All days including Thursday)
 // ============================================================
-
 const calculatePresentDays = (attendance = []) => {
-  return roundAmount(
-    attendance.reduce((total, item) => {
-      const status = Number(item?.status || 0);
-      // Full day
-      if (status === 1) {
-        return total + 1;
-      }
-      // Half day
-      if (status === 0.5) {
-        return total + 0.5;
-      }
-      // Absent
-      return total;
-    }, 0),
-  );
+  return attendance.reduce((total, item) => {
+    const status = Number(item?.status || 0);
+
+    if (status === 1) return total + 1;
+    if (status === 0.5) return total + 0.5;
+
+    return total;
+  }, 0);
 };
+
+
 
 // ============================================================
 // CALCULATE PER DAY SALARY
@@ -155,10 +149,10 @@ const calculatePayableSalary = ({
     totalPayableDays * dailySalary + adjustment - paymentDeduction;
 
   return {
-    totalPresentDays: roundAmount(totalPresentDays),
+    totalPresentDays: totalPresentDays,
     paidLeaveDays: roundAmount(normalizedPaidLeaveDays),
     publicHolidayDays: roundAmount(normalizedPublicHolidayDays),
-    totalPayableDays: roundAmount(Math.max(totalPayableDays, 0)),
+    totalPayableDays: Math.max(totalPayableDays, 0),
     payableSalary: roundAmount(Math.max(payableSalary, 0)),
   };
 };
