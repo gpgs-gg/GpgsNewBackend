@@ -52,7 +52,7 @@ const propertyExpenseSchema = new mongoose.Schema(
     },
   expenseType: {
       type: String,
-      enum: ["New Set Up", "Owner Expense", "Monthly Expense"],
+   enum: ["New Setup Expenses", "Owner Expense", "Monthly Expense"],
       default: "",
       trim: true,
     },

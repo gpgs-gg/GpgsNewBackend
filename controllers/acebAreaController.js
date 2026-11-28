@@ -1,7 +1,7 @@
 const Property = require("../models/acebArea.model");
 const asyncHandler = require("../middleware/asyncHandler");
 const ApiError = require("../utils/ApiError");
-
+const MainProperty= require("../models/property.model")
 // ================= Create Property =================
 
 const createProperty = asyncHandler(async (req, res) => {
@@ -158,28 +158,55 @@ const getProperties = asyncHandler(async (req, res) => {
     // Build filter query
     const query = {};
     // Search
-    if (req.query.search) {
-        query.$or = [
-            {
-                propertyCode: {
-                    $regex: req.query.search,
-                    $options: "i",
-                },
-            },
-            {
-                propertyName: {
-                    $regex: req.query.search,
-                    $options: "i",
-                },
-            },
-            {
-                propertyLocation: {
-                    $regex: req.query.search,
-                    $options: "i",
-                },
-            },
-        ];
-    }
+  // Search by Property Code and Location
+  if (req.query.search?.trim()) {
+    const search = req.query.search.trim().replace(/\s+/g, " ");
+
+    // Normalize spaces in search
+    const searchRegex = search
+      .split(" ")
+      .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("\\s*");
+
+    // Find matching properties by propertyCode
+    const matchingProperties = await MainProperty.find({
+      propertyCode: {
+        $regex: searchRegex,
+        $options: "i",
+      },
+    }).select("_id");
+
+    const matchingPropertyIds = matchingProperties.map(
+      (property) => property._id,
+    );
+
+    // Find matching properties by propertyLocation
+    const matchingLocationIds = await MainProperty.find({
+      propertyLocation: {
+        $regex: searchRegex,
+        $options: "i",
+      },
+    }).distinct("_id");
+
+    query.$or = [
+      {
+        propertyId: {
+          $in: matchingPropertyIds,
+        },
+      },
+      {
+        location: {
+          $regex: searchRegex,
+          $options: "i",
+        },
+      },
+      {
+        propertyId: {
+          $in: matchingLocationIds,
+        },
+      },
+    ];
+  }
 
     // Filters
 

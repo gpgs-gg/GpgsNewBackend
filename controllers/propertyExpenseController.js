@@ -9,8 +9,6 @@ const {
 } = require("../models/bankTranscation.model");
 const OptionsData = require("../models/options.model");
 
-
-
 const Property = require("../models/property.model");
 
 const { createWorkLog, generateWorkLogs } = require("../utils/worklog");
@@ -1443,10 +1441,17 @@ exports.getPropertyExpensesWithBankTransactions = async (req, res) => {
     };
 
     // EXPENSE CATEGORY
-    const expenseType = req.query.expenseCategory;
 
-    if (expenseType) {
-      propertyExpenseQuery.category = expenseType;
+    const { category, expenseType, fromDate, toDate } = req.query;
+
+    // EXPENSE CATEGORY
+    if (category?.trim()) {
+      propertyExpenseQuery.category = category.trim();
+    }
+
+    // EXPENSE TYPE
+    if (expenseType?.trim()) {
+      propertyExpenseQuery.expenseType = expenseType.trim();
     }
 
     // DATE FILTER
@@ -1487,7 +1492,23 @@ exports.getPropertyExpensesWithBankTransactions = async (req, res) => {
         $in: allowedExpenseTypes,
       },
     };
+    // CATEGORY FILTER
+    if (category?.trim()) {
+      const selectedCategory = category.trim();
 
+      propertyExpenseQuery.category = selectedCategory;
+
+      bankQuery.expenseCategory = selectedCategory;
+    }
+    // =========================================================
+    // EXPENSE TYPE FILTER - BANK TRANSACTIONS
+    // =========================================================
+
+    if (expenseType?.trim()) {
+      const selectedExpenseType = expenseType.trim();
+
+      bankQuery.expenseType = selectedExpenseType;
+    }
     // SEARCH
     if (searchValue) {
       const searchConditions = [
@@ -1906,7 +1927,9 @@ exports.getPropertyExpensesWithBankTransactions = async (req, res) => {
           // Same common expense format
           expenseDate: transaction.valueDate || transaction.date,
           valueDate: transaction.valueDate || null,
-          category: transaction.expenseCategory || "-",
+          category: Array.isArray(transaction.expenseCategory)
+            ? transaction.expenseCategory.join(", ")
+            : transaction.expenseCategory || "-",
           amount: Number(transaction.withdrawal || 0),
           // Extra bank transaction fields
           withdrawal: Number(transaction.withdrawal || 0),

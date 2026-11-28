@@ -306,7 +306,197 @@ const getAllTickets = asyncHandler(async (req, res) => {
   });
 });
 
+// ============================================================
+// GET TICKET DASHBOARD DATA
+// ============================================================
+const buildTicketQuery = (req) => {
+  const query = {};
 
+  const department = req.query.department;
+
+  if (department) {
+    query.department = department;
+  }
+
+  return query;
+};
+const getTicketDashboard = asyncHandler(async (req, res) => {
+  const query = buildTicketQuery(req);
+
+  const pipeline = [
+    // Get Property Details
+    {
+      $lookup: {
+        from: "properties",
+        let: { propertyId: "$propertyId" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $eq: ["$_id", "$$propertyId"],
+              },
+            },
+          },
+          {
+            $project: {
+              _id: 1,
+              propertyCode: 1,
+              propertyLocation: 1,
+            },
+          },
+        ],
+        as: "propertyId",
+      },
+    },
+
+    {
+      $unwind: {
+        path: "$propertyId",
+        preserveNullAndEmptyArrays: true,
+      },
+    },
+
+    // Apply Same Filters As Ticket List
+    {
+      $match: query,
+    },
+
+    // Calculate All Dashboard Statistics
+    {
+      $facet: {
+        // Total Tickets
+        totalTickets: [
+          {
+            $count: "count",
+          },
+        ],
+
+        // Status Wise Count
+        statusCounts: [
+          {
+            $group: {
+              _id: "$status",
+              count: { $sum: 1 },
+            },
+          },
+        ],
+
+        // Priority Wise Count
+        priorityCounts: [
+          {
+            $group: {
+              _id: "$priority",
+              count: { $sum: 1 },
+            },
+          },
+        ],
+
+        // Latest 8 Tickets
+        recentTickets: [
+          {
+            $sort: {
+              createdAt: -1,
+              _id: -1,
+            },
+          },
+          {
+            $limit: 8,
+          },
+          {
+            $project: {
+              _id: 1,
+              ticketId: 1,
+              title: 1,
+              createdBy: 1,
+              createdByName: 1,
+              createdAt: 1,
+              status: 1,
+              priority: 1,
+            },
+          },
+        ],
+      },
+    },
+  ];
+
+  const [result] = await Ticket.aggregate(pipeline);
+
+  // Convert aggregation results into objects
+  const convertCounts = (items = []) => {
+    return items.reduce((acc, item) => {
+      if (item._id) {
+        acc[item._id] = item.count;
+      }
+
+      return acc;
+    }, {});
+  };
+
+  const statusData = convertCounts(result?.statusCounts);
+  const priorityData = convertCounts(result?.priorityCounts);
+
+  // Statuses displayed in dashboard
+  const statusCounts = {
+    Open: statusData.Open || 0,
+    Acknowledged: statusData.Acknowledged || 0,
+    Assigned: statusData.Assigned || 0,
+    "In Progress": statusData["In Progress"] || 0,
+    Resolved: statusData.Resolved || 0,
+    Closed: statusData.Closed || 0,
+    ReOpen: statusData.ReOpen || 0,
+  };
+
+  // Priority displayed in dashboard
+  const priorityCounts = {
+    Low: priorityData.Low || 0,
+    Medium: priorityData.Medium || 0,
+    High: priorityData.High || 0,
+    Critical: priorityData.Critical || 0,
+  };
+
+  const total = result?.totalTickets?.[0]?.count || 0;
+
+  // Dashboard Cards
+  const cards = {
+    totalTickets: total,
+    open: statusCounts.Open,
+    acknowledged: statusCounts.Acknowledged,
+    assigned: statusCounts.Assigned,
+    inProgress: statusCounts["In Progress"],
+    resolved: statusCounts.Resolved,
+    closed: statusCounts.Closed,
+    critical: priorityCounts.Critical,
+    reOpen: statusCounts.ReOpen,
+  };
+
+  // Chart Data
+  const statusChart = Object.entries(statusCounts).map(
+    ([name, count]) => ({
+      name,
+      count,
+    })
+  );
+
+  const priorityChart = Object.entries(priorityCounts).map(
+    ([name, count]) => ({
+      name,
+      count,
+    })
+  );
+
+res.status(200).json({
+  success: true,
+  data: {
+    total,
+    cards,
+    statusCounts,
+    priorityCounts,
+    statusChart,
+    priorityChart,
+    recentTickets: result?.recentTickets || [],
+  },
+});
+});
 
 
 
@@ -1859,5 +2049,5 @@ module.exports = {
   insertBulkTickets,
   getTicketNavigation,
   exportTickets,
-  exportTicketsPDF
+  exportTicketsPDF,getTicketDashboard
 };

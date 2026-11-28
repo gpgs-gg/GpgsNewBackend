@@ -16,7 +16,8 @@ const {
   getClientsWithLatestRentHistory,
   generateSingleClientMonthlyRent,
   generateMonthlyRent,
-  enableClientLoginController
+  enableClientLoginController,
+  getClientDocumentDashboardStats
 } = require("../controllers/ClientController");
 const upload = require("../middleware/uploadMiddleware");
 const {verifyJWT} = require("../middleware/verifyJWT");
@@ -27,6 +28,12 @@ router.post("/generate-single-client-monthly-rent/:clientId",verifyJWT, generate
 router.post(
   "/generate-monthly-rent",verifyJWT,
   generateMonthlyRent
+);
+
+router.get(
+  "/dashboard/document-stats",
+  verifyJWT,
+  getClientDocumentDashboardStats,
 );
 // Get All Clients
 router.get("/", verifyJWT,getClients);

@@ -12,7 +12,7 @@ const {
   addWorkLog,
   getTicketNavigation,
   exportTickets,
-  exportTicketsPDF
+  exportTicketsPDF, getTicketDashboard
 } = require("../controllers/ticketController");
 const { verifyJWT } = require("../middleware/verifyJWT");
 
@@ -25,6 +25,7 @@ router.post(
 
 // READ ALL
 router.get("/",verifyJWT,getAllTickets);
+router.get("/dashboard", getTicketDashboard);
 router.get("/navigation/:id",verifyJWT,  getTicketNavigation);
 
 // READ SINGLE

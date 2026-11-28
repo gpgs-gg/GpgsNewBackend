@@ -832,10 +832,17 @@ exports.getClients = async (req, res) => {
       };
 
       // Numeric search
-      if (!isNaN(search)) {
+     // Numeric search
+      if (search !== "" && Number.isFinite(Number(search))) {
         const number = Number(search);
 
         bedQuery.$or.push({ monthlyRent: number }, { depositAmount: number });
+        // Client numeric search
+        searchConditions.push(
+          { parkingCharges: number },
+          { "latestRentHistory.currentDue": number },
+          { "fnf.currentDue": number },
+        );
       }
 
       const beds = await Bed.find(bedQuery).select("_id");
@@ -849,13 +856,13 @@ exports.getClients = async (req, res) => {
       }
 
       // Parking Charges Search
-      if (!isNaN(search)) {
+     
         searchConditions.push({
           parkingCharges: Number(search),
         });
-      }
+     
 
-      query.$or = searchConditions;
+      
     }
 
     // ======================================================
@@ -3590,6 +3597,411 @@ exports.enableClientLoginController = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: error.message,
+    });
+  }
+};
+
+
+exports.getClientDocumentDashboardStats = async (req, res) => {
+  try {
+    // Match the default client visibility used by getClients.
+    // This excludes cancelled bookings and F&F Closed clients.
+    const matchQuery = {
+      isBookingCancelled: false,
+      "fnf.status": { $nin: ["F&F Closed"] },
+    };
+    const todayDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+    }).format(new Date());
+    // Check whether a document array contains at least one non-empty file.
+    const hasFiles = (field) => ({
+      $let: {
+        vars: {
+          files: {
+            $cond: [
+              { $isArray: `$${field}` },
+              `$${field}`,
+              {
+                $cond: [
+                  {
+                    $and: [
+                      { $ne: [`$${field}`, null] },
+                      { $ne: [`$${field}`, ""] },
+                    ],
+                  },
+                  [`$${field}`],
+                  [],
+                ],
+              },
+            ],
+          },
+        },
+        in: {
+          $gt: [
+            {
+              $size: {
+                $filter: {
+                  input: "$$files",
+                  as: "file",
+                  cond: {
+                    $ne: [
+                      {
+                        $trim: {
+                          input: {
+                            $convert: {
+                              input: "$$file",
+                              to: "string",
+                              onError: "",
+                              onNull: "",
+                            },
+                          },
+                        },
+                      },
+                      "",
+                    ],
+                  },
+                },
+              },
+            },
+            0,
+          ],
+        },
+      },
+    });
+
+    // Check whether a string date field is filled.
+    const hasValue = (field) => ({
+      $ne: [
+        {
+          $trim: {
+            input: { $ifNull: [`$${field}`, ""] },
+          },
+        },
+        "",
+      ],
+    });
+
+    // Client Docs Status is considered submitted when it contains
+    // at least one completed status.
+    const hasClientDocsStatus = {
+      $let: {
+        vars: {
+          statuses: {
+            $cond: [
+              { $isArray: "$clientDocsStatus" },
+              "$clientDocsStatus",
+              {
+                $cond: [
+                  {
+                    $and: [
+                      { $ne: ["$clientDocsStatus", null] },
+                      { $ne: ["$clientDocsStatus", ""] },
+                    ],
+                  },
+                  ["$clientDocsStatus"],
+                  [],
+                ],
+              },
+            ],
+          },
+        },
+        in: {
+          $gt: [
+            {
+              $size: {
+                $filter: {
+                  input: "$$statuses",
+                  as: "status",
+                  cond: {
+                    $in: ["$$status", ["KYC Done", "AG Done", "P NOC Done"]],
+                  },
+                },
+              },
+            },
+            0,
+          ],
+        },
+      },
+    };
+
+    // Parent Docs Status is submitted when it is KYC Done.
+    const hasParentDocsStatus = {
+      $eq: ["$parentDocsStatus", "KYC Done"],
+    };
+
+    const sumIf = (condition) => ({
+      $sum: { $cond: [condition, 1, 0] },
+    });
+
+    const stats = await Client.aggregate([
+      {
+        $match: matchQuery,
+      },
+
+      // Calculate document completion for each client.
+      {
+        $project: {
+          client: {
+            _id: "$_id",
+            clientName: "$clientName", // Change according to your Client schema
+            clientCode: "$clientCode", // Change according to your Client schema
+            mobileNo: "$mobileNo", // Change according to your Client schema
+            propertyCode: "$propertyCode",
+            agreementLastDate: "$agreementLastDate",
+          },
+          photo: hasFiles("photo"),
+          aadhaarCard: hasFiles("aadhaarCard"),
+          pan: hasFiles("pan"),
+
+          collegeIdentification: {
+            $or: [
+              hasFiles("collegeIdentification"),
+              hasFiles("companyIdentification"),
+            ],
+          },
+
+          agreementStartDate: hasValue("agreementStartDate"),
+          agreementLastDate: hasValue("agreementLastDate"),
+          agreementExpired: {
+            $and: [
+              hasValue("agreementLastDate"),
+              {
+                $lt: [
+                  { $substrBytes: ["$agreementLastDate", 0, 10] },
+                  todayDate,
+                ],
+              },
+            ],
+          },
+          clientRentalAgreement: hasFiles("clientRentalAgreement"),
+          clientPoliceNOC: hasFiles("clientPoliceNOC"),
+
+          clientDocsStatus: hasClientDocsStatus,
+          parentDocsStatus: hasParentDocsStatus,
+        },
+      },
+
+      // Calculate dashboard totals.
+      {
+        $group: {
+          _id: null,
+
+          totalClients: { $sum: 1 },
+
+          photoSubmitted: sumIf("$photo"),
+          aadhaarSubmitted: sumIf("$aadhaarCard"),
+          panSubmitted: sumIf("$pan"),
+          collegeIdSubmitted: sumIf("$collegeIdentification"),
+          agreementStartDateSubmitted: sumIf("$agreementStartDate"),
+          agreementLastDateSubmitted: sumIf("$agreementLastDate"),
+          rentalAgreementSubmitted: sumIf("$clientRentalAgreement"),
+          policeNOCSubmitted: sumIf("$clientPoliceNOC"),
+          clientDocsStatusSubmitted: sumIf("$clientDocsStatus"),
+          parentDocsStatusSubmitted: sumIf("$parentDocsStatus"),
+          expiredClients: sumIf("$agreementExpired"),
+          fullyCompleted: sumIf({
+            $and: [
+              "$photo",
+              "$aadhaarCard",
+              "$pan",
+              "$collegeIdentification",
+              "$agreementStartDate",
+              "$agreementLastDate",
+              "$clientRentalAgreement",
+              "$clientPoliceNOC",
+              "$clientDocsStatus",
+              "$parentDocsStatus",
+            ],
+          }),
+          // Collect client records for each document.
+          photoClients: {
+            $push: {
+              submitted: "$photo",
+              client: "$client",
+            },
+          },
+
+          aadhaarClients: {
+            $push: {
+              submitted: "$aadhaarCard",
+              client: "$client",
+            },
+          },
+
+          panClients: {
+            $push: {
+              submitted: "$pan",
+              client: "$client",
+            },
+          },
+
+          collegeIdClients: {
+            $push: {
+              submitted: "$collegeIdentification",
+              client: "$client",
+            },
+          },
+
+          agreementStartDateClients: {
+            $push: {
+              submitted: "$agreementStartDate",
+              client: "$client",
+            },
+          },
+
+          agreementLastDateClients: {
+            $push: {
+              submitted: "$agreementLastDate",
+              client: "$client",
+            },
+          },
+
+          rentalAgreementClients: {
+            $push: {
+              submitted: "$clientRentalAgreement",
+              client: "$client",
+            },
+          },
+
+          policeNOCClients: {
+            $push: {
+              submitted: "$clientPoliceNOC",
+              client: "$client",
+            },
+          },
+
+          clientDocsStatusClients: {
+            $push: {
+              submitted: "$clientDocsStatus",
+              client: "$client",
+            },
+          },
+
+          parentDocsStatusClients: {
+            $push: {
+              submitted: "$parentDocsStatus",
+              client: "$client",
+            },
+          },
+
+          expiredClientList: {
+            $push: {
+              expired: "$agreementExpired",
+              client: "$client",
+            },
+          },
+        },
+      },
+    ]);
+
+    const result = stats[0] || {
+      totalClients: 0,
+      fullyCompleted: 0,
+      photoSubmitted: 0,
+      aadhaarSubmitted: 0,
+      panSubmitted: 0,
+      collegeIdSubmitted: 0,
+      agreementStartDateSubmitted: 0,
+      agreementLastDateSubmitted: 0,
+      rentalAgreementSubmitted: 0,
+      policeNOCSubmitted: 0,
+      clientDocsStatusSubmitted: 0,
+      parentDocsStatusSubmitted: 0,
+    };
+
+    const totalClients = result.totalClients;
+    const completed = result.fullyCompleted;
+    const remaining = totalClients - completed;
+    const getClientLists = (clients = []) => {
+      const submittedClients = [];
+      const remainingClients = [];
+
+      clients.forEach((item) => {
+        if (item.submitted) {
+          submittedClients.push(item.client);
+        } else {
+          remainingClients.push(item.client);
+        }
+      });
+
+      return {
+        submitted: submittedClients.length,
+        remaining: remainingClients.length,
+        submittedClients,
+        remainingClients,
+        total: clients.length,
+      };
+    };
+
+    // Expired agreement clients
+    const expiredClientList = (result.expiredClientList || [])
+      .filter((item) => item.expired)
+      .map((item) => item.client);
+   const documents = [
+  {
+    name: "Photo",
+    ...getClientLists(result.photoClients),
+  },
+  {
+    name: "Aadhaar Card & PAN Card",
+    ...getClientLists(result.aadhaarClients),
+  },
+ 
+  {
+    name: "College ID / Company ID",
+    ...getClientLists(result.collegeIdClients),
+  },
+  {
+    name: "Agreement Start Date",
+    ...getClientLists(result.agreementStartDateClients),
+  },
+  {
+    name: "Agreement Last Date",
+    ...getClientLists(result.agreementLastDateClients),
+  },
+  {
+    name: "Client Rental Agreement",
+    ...getClientLists(result.rentalAgreementClients),
+  },
+  {
+    name: "Client Police NOC",
+    ...getClientLists(result.policeNOCClients),
+  },
+  {
+    name: "Client Docs Status",
+    ...getClientLists(result.clientDocsStatusClients),
+  },
+  {
+    name: "Parent Docs Status",
+    ...getClientLists(result.parentDocsStatusClients),
+  },
+].map((doc) => ({
+      ...doc,
+      remaining: totalClients - doc.submitted,
+      total: totalClients,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        totalClients,
+        expiredClients: result.expiredClients,
+        expiredClientList,
+        completed,
+        remaining,
+        completionPercentage: totalClients
+          ? Number(((completed / totalClients) * 100).toFixed(2))
+          : 0,
+        documents,
+      },
+    });
+  } catch (error) {
+    console.error("Client Document Dashboard Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch client document dashboard statistics",
+      error: error.message,
     });
   }
 };

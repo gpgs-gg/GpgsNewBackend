@@ -9,25 +9,93 @@ const EBCalculation = require("../models/ebCalculationData.model");
 // GET ALL EB CALCULATIONS
 // ======================================================
 const getAllEBCalculations = async (req, res) => {
-    try {
-        const data = await EBCalculation.find()
-            .sort({ createdAt: -1 })
-            .lean();
+  try {
+    // ==========================================
+    // PAGINATION
+    // ==========================================
 
-        return res.status(200).json({
-            success: true,
-            count: data.length,
-            data,
-        });
-    } catch (error) {
-        console.error("GET ALL EB CALCULATIONS ERROR:", error);
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const limit = Math.max(parseInt(req.query.limit) || 10, 1);
+    const skip = (page - 1) * limit;
 
-        return res.status(500).json({
-            success: false,
-            message: "Failed to fetch EB calculations",
-            error: error.message,
-        });
+    // ==========================================
+    // SEARCH QUERY
+    // ==========================================
+
+    const query = {};
+
+    if (req.query.search?.trim()) {
+      const search = req.query.search.trim();
+
+      // Escape special regex characters
+      const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+      const regex = new RegExp(escapedSearch, "i");
+
+      query.$or = [
+        // Main Property Code
+        { PropertyCode: regex },
+
+        // EB Dates
+        { EBStartDate: regex },
+        { EBEndDate: regex },
+
+        // Client Details
+        { "clients.ClientName": regex },
+        { "clients.RoomNo": regex },
+        { "clients.BedNo": regex },
+
+        // Client Property Code
+        { "clients.PropertyCode": regex },
+      ];
     }
+
+    // ==========================================
+    // TOTAL RECORDS
+    // ==========================================
+
+    const totalRecords = await EBCalculation.countDocuments(query);
+
+    // ==========================================
+    // FETCH PAGINATED DATA
+    // ==========================================
+
+    const data = await EBCalculation.find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean();
+
+    // ==========================================
+    // TOTAL PAGES
+    // ==========================================
+
+    const totalPages = Math.max(1, Math.ceil(totalRecords / limit));
+
+    // ==========================================
+    // RESPONSE
+    // ==========================================
+
+    return res.status(200).json({
+      success: true,
+      page,
+      limit,
+      totalRecords,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPrevPage: page > 1,
+      count: data.length,
+      data,
+    });
+  } catch (error) {
+    console.error("GET ALL EB CALCULATIONS ERROR:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch EB calculations",
+      error: error.message,
+    });
+  }
 };
 
 // ======================================================
