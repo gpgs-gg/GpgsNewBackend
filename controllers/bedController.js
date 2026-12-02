@@ -10,7 +10,7 @@ exports.getBedsUpcomingRentHike = async (req, res) => {
   try {
     // ================= Pagination =================
     const page = Math.max(parseInt(req.query.page) || 1, 1);
-    const limit = Math.max(parseInt(req.query.limit) || 10, 1);
+    const limit = 2000;
     const skip = (page - 1) * limit;
 
     // ================= URHD: Next 3 Months =================
@@ -249,7 +249,6 @@ exports.getBedsUpcomingRentHike = async (req, res) => {
     });
   }
 };
-
 
 
 // Create Bed

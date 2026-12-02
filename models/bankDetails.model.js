@@ -35,7 +35,11 @@ const bankDetailsSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
-
+    location: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     upiId: {
       type: String,
       default: "",
@@ -46,11 +50,11 @@ const bankDetailsSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
-key: {
-  type: String,
-  default: "PRIMARY",
-  unique: true,
-},
+    key: {
+      type: String,
+      default: "PRIMARY",
+      unique: true,
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

@@ -202,7 +202,7 @@ exports.getClientRentHistoryByBookingId = async (req, res) => {
       clientId: { $in: clientIds },
     })
       .populate("clientId", "fullName callingNo clientDoj stayType fnf isBookingCancelled")
-      .populate("propertyId", "propertyCode")
+      .populate("propertyId", "propertyCode propertyLocation")
       .populate("bedId", "bedNo roomNo")
       .sort({
         year: -1,

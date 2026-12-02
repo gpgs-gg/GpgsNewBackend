@@ -372,20 +372,20 @@ exports.createClientFromBooking = async (req, res) => {
     // booking.cancelledDate = null;
 
     // PAYMENT VERIFICATION WORKLOG
-      if (booking.loginEnabled === false) {
-        booking.workLogs = booking.workLogs || [];
+    if (booking.loginEnabled === false) {
+      booking.workLogs = booking.workLogs || [];
 
-        booking.workLogs.push(
-          createWorkLog({
-            message: "Payment verification Changed From Pending to Verified",
-            createdBy:
-              req.body.updatedByName ||
-              req.body.createdByName ||
-              req.user?.name ||
-              "system",
-          }),
-        );
-      }
+      booking.workLogs.push(
+        createWorkLog({
+          message: "Payment verification Changed From Pending to Verified",
+          createdBy:
+            req.body.updatedByName ||
+            req.body.createdByName ||
+            req.user?.name ||
+            "system",
+        }),
+      );
+    }
 
     await booking.save();
 
@@ -832,7 +832,7 @@ exports.getClients = async (req, res) => {
       };
 
       // Numeric search
-     // Numeric search
+      // Numeric search
       if (search !== "" && Number.isFinite(Number(search))) {
         const number = Number(search);
 
@@ -855,14 +855,15 @@ exports.getClients = async (req, res) => {
         });
       }
 
-      // Parking Charges Search
-     
+      if (!isNaN(search)) {
         searchConditions.push({
           parkingCharges: Number(search),
-        });
-     
+        })
+      }
 
-      
+      query.$or = searchConditions;
+
+
     }
 
     // ======================================================
@@ -1197,52 +1198,52 @@ exports.getClients = async (req, res) => {
     const totalRecords = await Client.countDocuments(query);
 
     // ================= Data =================
-// ==========================================
-// DATA FETCH + PROPERTY-WISE BED NO SORTING
-// ==========================================
+    // ==========================================
+    // DATA FETCH + PROPERTY-WISE BED NO SORTING
+    // ==========================================
 
-let clients;
+    let clients;
 
-if (req.query.propertyId) {
-  // Fetch ALL matching clients of selected property
-  const allPropertyClients = await Client.find(query)
-    .populate("propertyId", "propertyCode propertyName propertyLocation")
-    .populate(
-      "bedId",
-      "bedCode roomNo bedNo monthlyRent depositAmount freeEbAsPerBed acRoom"
-    )
-    .populate("bedHistory.propertyId", "propertyCode propertyName")
-    .populate("bedHistory.bedId", "bedCode roomNo bedNo")
-    .sort({ createdAt: -1 });
+    if (req.query.propertyId) {
+      // Fetch ALL matching clients of selected property
+      const allPropertyClients = await Client.find(query)
+        .populate("propertyId", "propertyCode propertyName propertyLocation")
+        .populate(
+          "bedId",
+          "bedCode roomNo bedNo monthlyRent depositAmount freeEbAsPerBed acRoom"
+        )
+        .populate("bedHistory.propertyId", "propertyCode propertyName")
+        .populate("bedHistory.bedId", "bedCode roomNo bedNo")
+        .sort({ createdAt: -1 });
 
-  // Sort complete property data by numeric Bed No
-  allPropertyClients.sort((a, b) => {
-    const bedNoA = Number(a.bedId?.bedNo);
-    const bedNoB = Number(b.bedId?.bedNo);
+      // Sort complete property data by numeric Bed No
+      allPropertyClients.sort((a, b) => {
+        const bedNoA = Number(a.bedId?.bedNo);
+        const bedNoB = Number(b.bedId?.bedNo);
 
-    return (
-      (Number.isNaN(bedNoA) ? Infinity : bedNoA) -
-      (Number.isNaN(bedNoB) ? Infinity : bedNoB)
-    );
-  });
+        return (
+          (Number.isNaN(bedNoA) ? Infinity : bedNoA) -
+          (Number.isNaN(bedNoB) ? Infinity : bedNoB)
+        );
+      });
 
-  // Apply pagination AFTER sorting
-  clients = allPropertyClients.slice(skip, skip + limit);
+      // Apply pagination AFTER sorting
+      clients = allPropertyClients.slice(skip, skip + limit);
 
-} else {
-  // Normal pagination and sorting for all other cases
-  clients = await Client.find(query)
-    .populate("propertyId", "propertyCode propertyName propertyLocation")
-    .populate(
-      "bedId",
-      "bedCode roomNo bedNo monthlyRent depositAmount freeEbAsPerBed acRoom"
-    )
-    .populate("bedHistory.propertyId", "propertyCode propertyName")
-    .populate("bedHistory.bedId", "bedCode roomNo bedNo")
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limit);
-}
+    } else {
+      // Normal pagination and sorting for all other cases
+      clients = await Client.find(query)
+        .populate("propertyId", "propertyCode propertyName propertyLocation")
+        .populate(
+          "bedId",
+          "bedCode roomNo bedNo monthlyRent depositAmount freeEbAsPerBed acRoom"
+        )
+        .populate("bedHistory.propertyId", "propertyCode propertyName")
+        .populate("bedHistory.bedId", "bedCode roomNo bedNo")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit);
+    }
     // Pagination AFTER sorting
     const paginatedClients = clients.slice(skip, skip + limit);
 
@@ -1319,21 +1320,21 @@ if (req.query.propertyId) {
 
         data.permanentBooking = permanent
           ? {
-              clientId: permanent._id,
+            clientId: permanent._id,
 
-              propertyId: permanent.propertyId?._id,
-              propertyCode: permanent.propertyId?.propertyCode,
-              propertyName: permanent.propertyId?.propertyName,
-              propertyLocation: permanent.propertyId?.propertyLocation,
+            propertyId: permanent.propertyId?._id,
+            propertyCode: permanent.propertyId?.propertyCode,
+            propertyName: permanent.propertyId?.propertyName,
+            propertyLocation: permanent.propertyId?.propertyLocation,
 
-              bedId: permanent.bedId?._id,
-              bedCode: permanent.bedId?.bedCode,
-              roomNo: permanent.bedId?.roomNo,
-              bedNo: permanent.bedId?.bedNo,
-              clientDoj: permanent?.clientDoj,
-              monthlyRent: permanent.monthlyRent,
-              depositAmount: permanent.depositAmount,
-            }
+            bedId: permanent.bedId?._id,
+            bedCode: permanent.bedId?.bedCode,
+            roomNo: permanent.bedId?.roomNo,
+            bedNo: permanent.bedId?.bedNo,
+            clientDoj: permanent?.clientDoj,
+            monthlyRent: permanent.monthlyRent,
+            depositAmount: permanent.depositAmount,
+          }
           : null;
       }
 
@@ -1493,97 +1494,97 @@ exports.updateClient = async (req, res) => {
 
 
 
-// ============================================================
-// CHECK BED AVAILABILITY WHEN EXISTING CVD IS EXTENDED
-// ============================================================
+    // ============================================================
+    // CHECK BED AVAILABILITY WHEN EXISTING CVD IS EXTENDED
+    // ============================================================
 
-const oldCVD = client.clientVacatingDate;
-const newCVD = req.body.clientVacatingDate;
-
-
-
-const getDateOnly = (value) => {
-  if (!value) return null;
-
-  const parts = String(value).trim().split("-").map(Number);
-
-  if (parts.length !== 3 || parts.some(Number.isNaN)) {
-    return null;
-  }
-
-  let day, month, year;
-
-  if (parts[0] > 999) {
-    // YYYY-MM-DD
-    [year, month, day] = parts;
-  } else {
-    // DD-MM-YYYY
-    [day, month, year] = parts;
-  }
-
-  if (!day || !month || !year) return null;
-
-  const date = new Date(Date.UTC(year, month - 1, day));
-
-  if (
-    date.getUTCDate() !== day ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCFullYear() !== year
-  ) {
-    return null;
-  }
-
-  return date.getTime();
-};
+    const oldCVD = client.clientVacatingDate;
+    const newCVD = req.body.clientVacatingDate;
 
 
 
-const oldCVDTime = getDateOnly(oldCVD);
-const newCVDTime = getDateOnly(newCVD);
+    const getDateOnly = (value) => {
+      if (!value) return null;
 
-// Only check when an existing CVD is extended
-if (
-  oldCVDTime !== null &&
-  newCVDTime !== null &&
-  newCVDTime > oldCVDTime
-) {
-  const extensionStart = oldCVDTime + 86400000;
+      const parts = String(value).trim().split("-").map(Number);
 
-  const bedId = client.bedId?._id || client.bedId;
+      if (parts.length !== 3 || parts.some(Number.isNaN)) {
+        return null;
+      }
 
-  // Find other bookings on the same bed
-  const otherClients = await Client.find({
-    bedId,
-    _id: { $ne: client._id },
-    isBookingCancelled: { $ne: true },
-  }).select("clientDoj clientVacatingDate");
+      let day, month, year;
 
-  // Check overlapping booking dates
-  const bedNotAvailable = otherClients.some((other) => {
-    const otherDOJ = getDateOnly(other.clientDoj);
-    const otherCVD = getDateOnly(other.clientVacatingDate);
+      if (parts[0] > 999) {
+        // YYYY-MM-DD
+        [year, month, day] = parts;
+      } else {
+        // DD-MM-YYYY
+        [day, month, year] = parts;
+      }
 
-    const bookingStart =
-      otherDOJ !== null ? otherDOJ : Number.NEGATIVE_INFINITY;
+      if (!day || !month || !year) return null;
 
-    const bookingEnd =
-      otherCVD !== null ? otherCVD : Number.POSITIVE_INFINITY;
+      const date = new Date(Date.UTC(year, month - 1, day));
 
-    return (
-      bookingStart <= newCVDTime &&
-      bookingEnd >= extensionStart
-    );
-  });
+      if (
+        date.getUTCDate() !== day ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCFullYear() !== year
+      ) {
+        return null;
+      }
 
-  if (bedNotAvailable) {
-    return res.status(409).json({
-      success: false,
-      noticeDisabled: true,
-      message:
-        "Bed is not available for the selected CVD extension period.",
-    });
-  }
-}
+      return date.getTime();
+    };
+
+
+
+    const oldCVDTime = getDateOnly(oldCVD);
+    const newCVDTime = getDateOnly(newCVD);
+
+    // Only check when an existing CVD is extended
+    if (
+      oldCVDTime !== null &&
+      newCVDTime !== null &&
+      newCVDTime > oldCVDTime
+    ) {
+      const extensionStart = oldCVDTime + 86400000;
+
+      const bedId = client.bedId?._id || client.bedId;
+
+      // Find other bookings on the same bed
+      const otherClients = await Client.find({
+        bedId,
+        _id: { $ne: client._id },
+        isBookingCancelled: { $ne: true },
+      }).select("clientDoj clientVacatingDate");
+
+      // Check overlapping booking dates
+      const bedNotAvailable = otherClients.some((other) => {
+        const otherDOJ = getDateOnly(other.clientDoj);
+        const otherCVD = getDateOnly(other.clientVacatingDate);
+
+        const bookingStart =
+          otherDOJ !== null ? otherDOJ : Number.NEGATIVE_INFINITY;
+
+        const bookingEnd =
+          otherCVD !== null ? otherCVD : Number.POSITIVE_INFINITY;
+
+        return (
+          bookingStart <= newCVDTime &&
+          bookingEnd >= extensionStart
+        );
+      });
+
+      if (bedNotAvailable) {
+        return res.status(409).json({
+          success: false,
+          noticeDisabled: true,
+          message:
+            "Bed is not available for the selected CVD extension period.",
+        });
+      }
+    }
 
 
 
@@ -2205,7 +2206,7 @@ exports.deleteClient = async (req, res) => {
 };
 
 exports.getNoticeClients = async (req, res) => {
-  
+
   try {
     const page = Math.max(Number(req.query.page) || 1, 1);
     const limit = Math.max(Number(req.query.limit) || 10, 1);
@@ -2219,20 +2220,20 @@ exports.getNoticeClients = async (req, res) => {
     const sortQuery =
       req.query.hasCvd === "true"
         ? {
-        //   propertyCode: 1,
-        // bedNoSort: 1,
-            clientVacatingDate: 1,
-            noticeLastDate: 1,
-            fullName: 1,
-            _id: 1,
-          }
+          //   propertyCode: 1,
+          // bedNoSort: 1,
+          clientVacatingDate: 1,
+          noticeLastDate: 1,
+          fullName: 1,
+          _id: 1,
+        }
         : {
-        //   propertyCode: 1,
-        // bedNoSort: 1,
-            noticeLastDate: 1,
-            fullName: 1,
-            _id: 1,
-          };
+          //   propertyCode: 1,
+          // bedNoSort: 1,
+          noticeLastDate: 1,
+          fullName: 1,
+          _id: 1,
+        };
     // ==========================================
     // BUILD FILTER QUERY
     // ==========================================
@@ -3937,45 +3938,45 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
     const expiredClientList = (result.expiredClientList || [])
       .filter((item) => item.expired)
       .map((item) => item.client);
-   const documents = [
-  {
-    name: "Photo",
-    ...getClientLists(result.photoClients),
-  },
-  {
-    name: "Aadhaar Card & PAN Card",
-    ...getClientLists(result.aadhaarClients),
-  },
- 
-  {
-    name: "College ID / Company ID",
-    ...getClientLists(result.collegeIdClients),
-  },
-  {
-    name: "Agreement Start Date",
-    ...getClientLists(result.agreementStartDateClients),
-  },
-  {
-    name: "Agreement Last Date",
-    ...getClientLists(result.agreementLastDateClients),
-  },
-  {
-    name: "Client Rental Agreement",
-    ...getClientLists(result.rentalAgreementClients),
-  },
-  {
-    name: "Client Police NOC",
-    ...getClientLists(result.policeNOCClients),
-  },
-  {
-    name: "Client Docs Status",
-    ...getClientLists(result.clientDocsStatusClients),
-  },
-  {
-    name: "Parent Docs Status",
-    ...getClientLists(result.parentDocsStatusClients),
-  },
-].map((doc) => ({
+    const documents = [
+      {
+        name: "Photo",
+        ...getClientLists(result.photoClients),
+      },
+      {
+        name: "Aadhaar Card & PAN Card",
+        ...getClientLists(result.aadhaarClients),
+      },
+
+      {
+        name: "College ID / Company ID",
+        ...getClientLists(result.collegeIdClients),
+      },
+      {
+        name: "Agreement Start Date",
+        ...getClientLists(result.agreementStartDateClients),
+      },
+      {
+        name: "Agreement Last Date",
+        ...getClientLists(result.agreementLastDateClients),
+      },
+      {
+        name: "Client Rental Agreement",
+        ...getClientLists(result.rentalAgreementClients),
+      },
+      {
+        name: "Client Police NOC",
+        ...getClientLists(result.policeNOCClients),
+      },
+      {
+        name: "Client Docs Status",
+        ...getClientLists(result.clientDocsStatusClients),
+      },
+      {
+        name: "Parent Docs Status",
+        ...getClientLists(result.parentDocsStatusClients),
+      },
+    ].map((doc) => ({
       ...doc,
       remaining: totalClients - doc.submitted,
       total: totalClients,
