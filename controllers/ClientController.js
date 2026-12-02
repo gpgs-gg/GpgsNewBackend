@@ -871,12 +871,17 @@ exports.getClients = async (req, res) => {
     // (Backend Filters)
     // ======================================================
     // ================= Filters =================
-
-    // Property
+  // Property
     if (req.query.propertyId) {
-      query.propertyId = req.query.propertyId;
-    }
+      if (!mongoose.Types.ObjectId.isValid(req.query.propertyId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid Property ID",
+        });
+      }
 
+      query.propertyId = new mongoose.Types.ObjectId(req.query.propertyId);
+    }
     // Property Location
     if (req.query.propertyLocation) {
       const properties = await Property.find({
@@ -1196,7 +1201,59 @@ exports.getClients = async (req, res) => {
     // ================= Count =================
 
     const totalRecords = await Client.countDocuments(query);
+// ==========================================
+    // CLIENT SUMMARY AGGREGATION
+    // ==========================================
 
+    const summary = await Client.aggregate([
+      {
+        $match: {
+          ...query,
+
+          // Active clients only
+          "fnf.status": { $ne: "F&F Closed" },
+          isBookingCancelled: false,
+        },
+      },
+      {
+        $group: {
+          _id: null,
+
+          // Total Active Clients
+          totalActiveClientCount: {
+            $sum: 1,
+          },
+
+          // Total Monthly Rent
+          monthlyRentTotalAmount: {
+            $sum: {
+              $ifNull: ["$monthlyRent", 0],
+            },
+          },
+
+          // Total Deposit
+          depositTotalAmount: {
+            $sum: {
+              $ifNull: ["$depositAmount", 0],
+            },
+          },
+
+          // Total Current Due
+          currentDueTotalAmount: {
+            $sum: {
+              $ifNull: ["$latestRentHistory.currentDue", 0],
+            },
+          },
+        },
+      },
+    ]);
+
+    const {
+      totalActiveClientCount = 0,
+      monthlyRentTotalAmount = 0,
+      depositTotalAmount = 0,
+      currentDueTotalAmount = 0,
+    } = summary[0] || {};
     // ================= Data =================
     // ==========================================
     // DATA FETCH + PROPERTY-WISE BED NO SORTING
@@ -1350,6 +1407,10 @@ exports.getClients = async (req, res) => {
       hasNextPage: page < Math.ceil(totalRecords / limit),
       hasPrevPage: page > 1,
       count: clients.length,
+      totalActiveClientCount,
+      monthlyRentTotalAmount,
+      depositTotalAmount,
+      currentDueTotalAmount,
       data: responseClients,
     });
   } catch (error) {
@@ -3744,8 +3805,8 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
         $project: {
           client: {
             _id: "$_id",
-            clientName: "$clientName", // Change according to your Client schema
-            clientCode: "$clientCode", // Change according to your Client schema
+            clientName: "$fullName", // Change according to your Client schema
+            callingNo: "$callingNo", // Change according to your Client schema
             mobileNo: "$mobileNo", // Change according to your Client schema
             propertyCode: "$propertyCode",
             agreementLastDate: "$agreementLastDate",

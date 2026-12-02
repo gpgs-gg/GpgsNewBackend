@@ -933,6 +933,8 @@ const updateTicket = asyncHandler(async (req, res) => {
     { key: "title", label: "Title" },
     { key: "description", label: "Description" },
     { key: "actualTimeSpent", label: "Actual Time" },
+    { key: "hindiTitle", label: "Hindi Title" },
+    { key: "hindiDescription", label: "Hindi Description" },
   ];
 
 

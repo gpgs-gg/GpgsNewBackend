@@ -335,6 +335,7 @@ exports.createBed = async (req, res) => {
     });
   }
 };
+
 // Get All
 exports.getBeds = async (req, res) => {
   try {
@@ -399,7 +400,14 @@ exports.getBeds = async (req, res) => {
     }
     // ================= Filters =================
     if (req.query.propertyId) {
-      query.propertyId = req.query.propertyId;
+      if (!mongoose.Types.ObjectId.isValid(req.query.propertyId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid Property ID",
+        });
+      }
+
+      query.propertyId = new mongoose.Types.ObjectId(req.query.propertyId);
     }
     if (req.query.gender) {
       query.gender = req.query.gender;
@@ -523,7 +531,7 @@ exports.getBeds = async (req, res) => {
         );
       }
     }
-// ================= Count =================
+    // ================= Count =================
     // const totalRecords = await Bed.countDocuments(query);
 
     // let beds;
@@ -570,7 +578,7 @@ exports.getBeds = async (req, res) => {
     //     });
     //   });
 
-    
+
 
     //   // Pagination AFTER sorting
     //   beds = beds.slice(skip, skip + limit);
@@ -583,12 +591,58 @@ exports.getBeds = async (req, res) => {
     //     .lean();
     // }
 
-// ================= Count =================
+    // ================= Count =================
     const totalRecords = await Bed.countDocuments(query);
+
+
+// ================= Summary Calculation =================
+    const summary = await Bed.aggregate([
+      {
+        $match: query,
+      },
+      {
+        $group: {
+          _id: null,
+
+          totalActiveBedCount: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "Active"] }, 1, 0],
+            },
+          },
+
+          rentTotalAmount: {
+            $sum: {
+              $cond: [
+                { $eq: ["$status", "Active"] },
+                { $ifNull: ["$monthlyRent", 0] },
+                0,
+              ],
+            },
+          },
+
+          depositTotalAmount: {
+            $sum: {
+              $cond: [
+                { $eq: ["$status", "Active"] },
+                { $ifNull: ["$depositAmount", 0] },
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]);
+
+    const {
+      totalActiveBedCount = 0,
+      rentTotalAmount = 0,
+      depositTotalAmount = 0,
+    } = summary[0] || {};
+
 
     let beds;
 
-// Property filter applied: sort by Bed No ascending
+    // Property filter applied: sort by Bed No ascending
     // Property filter applied: Numeric Bed No sorting
     if (req.query.propertyId) {
       beds = await Bed.find(query)
@@ -663,8 +717,6 @@ exports.getBeds = async (req, res) => {
         .limit(limit)
         .lean();
     }
-
-
     return res.status(200).json({
       success: true,
       page,
@@ -674,6 +726,9 @@ exports.getBeds = async (req, res) => {
       hasNextPage: page < Math.ceil(totalRecords / limit),
       hasPrevPage: page > 1,
       count: beds.length,
+      totalActiveBedCount,
+      rentTotalAmount,
+      depositTotalAmount,
       data: beds,
     });
   } catch (error) {

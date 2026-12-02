@@ -59,6 +59,9 @@ const TicketSchema = new mongoose.Schema(
     acknowledgedDate: String,
     lateAcknowledged: String,
 
+    hindiTitle: String,
+    hindiDescription: String,
+
     workLogs: [
       {
         message: String,
