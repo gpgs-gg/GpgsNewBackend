@@ -212,6 +212,7 @@ const ClientSchema = new mongoose.Schema(
             type: String,
             trim: true
         },
+        rentDate: Number,
         clientLastDate: {
             type: String,
             trim: true

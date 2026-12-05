@@ -176,21 +176,25 @@ const calculateCurrentDue = ({
 // GET PREVIOUS MONTH CURRENT DUE
 // ============================================================
 
-const getPreviousMonthDue = async (employeeObjectId, month, year) => {
-  const { month: previousMonth, year: previousYear } = getPreviousMonthYear(
-    month,
-    year,
-  );
-
+const getPreviousMonthDue = async (employeeId, month, year) => {
   const previousSalary = await Salary.findOne({
-    employee: employeeObjectId,
-    month: previousMonth,
-    year: previousYear,
+    employee: employeeId,
+    $or: [
+      { year: { $lt: year } },
+      {
+        year: year,
+        month: { $lt: month },
+      },
+    ],
   })
+    .sort({
+      year: -1,
+      month: -1,
+    })
     .select("currentDue")
     .lean();
 
-  return roundAmount(previousSalary?.currentDue || 0);
+  return Number(previousSalary?.currentDue) || 0;
 };
 // ============================================================
 // ESCAPE REGEX
@@ -669,7 +673,10 @@ const monthlySalary =
         Number.isFinite(Number(salary.perDaySalary))
           ? Number(salary.perDaySalary)
           : calculatePerDaySalary(monthlySalary, selectedMonth, selectedYear);
-
+const finalPreviousDue =
+  salary.isPreviousDueManual === true
+    ? Number(salary.previousDue) || 0
+    : previousMonthDue;
       const calculated = calculateSalaryData({
         attendance,
         paidLeaveDays: salary.paidLeaveDays || 0,
@@ -678,7 +685,7 @@ const monthlySalary =
         adjustedAmount: salary.adjustedAmount || 0,
         paidAmount: salary.paidAmount || 0,
         deductedAmount: salary.paidAmountDetails?.deductedAmount?.amount || 0,
-        previousDue: previousMonthDue,
+   previousDue: finalPreviousDue,
         month: selectedMonth,
         year: selectedYear,
       });
@@ -1087,8 +1094,9 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
     paidAmountDetails,
     newWorkLog,
     comments,
+    previousDue,
   } = req.body;
-
+  // console.log(11111111111111, previousDue);
   // ============================================================
   // WORKLOG USER
   // ============================================================
@@ -1468,11 +1476,9 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
   // Paid amount = actual total advances/payments.
   // Deduction will be subtracted from payable salary.
   salary.paidAmount = roundAmount(totalAdvanceAmount);
+
   // ============================================================
-  // PREVIOUS DUE
-  // ============================================================
-  // ============================================================
-  // PREVIOUS DUE - AUTOMATICALLY CARRY FORWARD
+  // PREVIOUS DUE - AUTO / MANUAL
   // ============================================================
 
   const previousMonthDue = await getPreviousMonthDue(
@@ -1481,7 +1487,33 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
     salaryYear,
   );
 
-  salary.previousDue = previousMonthDue;
+  // If frontend sends previousDue, use that value.
+  // Otherwise use previous month's currentDue,
+  // unless previousDue is already manually configured.
+
+  if (
+    Object.prototype.hasOwnProperty.call(req.body, "previousDue") &&
+    req.body.previousDue !== null &&
+    req.body.previousDue !== ""
+  ) {
+    const value = Number(req.body.previousDue);
+
+    if (!Number.isFinite(value)) {
+      throw new ApiError(400, "Invalid previous due.");
+    }
+
+    salary.previousDue = roundAmount(value);
+    salary.isPreviousDueManual = true;
+  } else if (!salary.isPreviousDueManual) {
+    salary.previousDue = previousMonthDue;
+  }
+
+  // Final previous due
+  const finalPreviousDue = roundAmount(salary.previousDue || 0);
+
+  console.log("Previous Month Due:", previousMonthDue);
+  console.log("Final Previous Due:", finalPreviousDue);
+  console.log("Manual Due:", salary.isPreviousDueManual);
 
   // ============================================================
   // COMMENTS
@@ -1507,9 +1539,8 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
   // Use Employee salary when paidAmount is 0.
   // Preserve Salary table salary when paidAmount is greater than 0.
 
-  if (Number(salary.paidAmount) <= 0) {
-    salary.monthlySalary = Number(employee.salary) || 0;
-  }
+  // Always sync employee master salary into Salary collection
+  salary.monthlySalary = Number(employee.salary) || 0;
 
   // }
 
@@ -1531,10 +1562,7 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
     adjustedAmount: salary.adjustedAmount || 0,
     paidAmount: salary.paidAmount || 0,
 
-    // IMPORTANT:
-    // Previous month's currentDue becomes
-    // current month's previousDue
-    previousDue: previousMonthDue,
+    previousDue: finalPreviousDue,
 
     month: salaryMonth,
     year: salaryYear,
@@ -1592,7 +1620,7 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
       oldData: {
         paidLeaveDays: oldSalaryData.paidLeaveDays,
         publicHolidayDays: oldSalaryData.publicHolidayDays || 0,
-
+        previousDue: Number(oldSalaryData.previousDue) || 0,
         adjustmentDetails: {
           specialPerks: oldSalaryData.adjustmentDetails?.specialPerks || [],
           deductions: oldSalaryData.adjustmentDetails?.deductions || [],
@@ -1610,7 +1638,7 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
       newData: {
         paidLeaveDays: salary.paidLeaveDays,
         publicHolidayDays: salary.publicHolidayDays || 0,
-
+        previousDue: Number(salary.previousDue) || 0,
         adjustmentDetails: {
           specialPerks: salary.adjustmentDetails?.specialPerks || [],
           deductions: salary.adjustmentDetails?.deductions || [],

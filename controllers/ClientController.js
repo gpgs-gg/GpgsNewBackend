@@ -871,7 +871,7 @@ exports.getClients = async (req, res) => {
     // (Backend Filters)
     // ======================================================
     // ================= Filters =================
-  // Property
+    // Property
     if (req.query.propertyId) {
       if (!mongoose.Types.ObjectId.isValid(req.query.propertyId)) {
         return res.status(400).json({
@@ -1201,7 +1201,7 @@ exports.getClients = async (req, res) => {
     // ================= Count =================
 
     const totalRecords = await Client.countDocuments(query);
-// ==========================================
+    // ==========================================
     // CLIENT SUMMARY AGGREGATION
     // ==========================================
 
@@ -2885,7 +2885,7 @@ exports.getClientsWithLatestRentHistory = async (req, res) => {
 
           // Client ka normal status
           status: "$fnf.status",
-
+          rentDate: 1,
           clientDoj: 1,
           noticeStartDate: 1,
           noticeLastDate: 1,

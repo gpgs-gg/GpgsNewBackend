@@ -264,6 +264,10 @@ const salarySchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+isPreviousDueManual: {
+      type: Boolean,
+      default: false,
+    },
 
     currentDue: {
       type: Number,

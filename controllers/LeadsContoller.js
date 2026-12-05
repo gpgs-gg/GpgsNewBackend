@@ -337,6 +337,7 @@ const bulkCreateLead = asyncHandler(async (req, res) => {
         Date: today,
 
         Time: time,
+         LeadStatus: "New",
       });
 
       continue;
@@ -395,6 +396,7 @@ const bulkCreateLead = asyncHandler(async (req, res) => {
           LeadNo: item.LeadNo,
           Date: item.Date,
           Time: item.Time,
+           LeadStatus: item.LeadStatus,
         },
       },
       {
@@ -470,6 +472,7 @@ const bulkCreateLead = asyncHandler(async (req, res) => {
     data: result,
   });
 });
+
 // ================= GET ALL LEADS =================
 const getAllLeads = asyncHandler(async (req, res) => {
   const page = Math.max(Number(req.query.page) || 1, 1);

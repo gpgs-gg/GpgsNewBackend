@@ -345,6 +345,7 @@ const Bed = require("../models/bed.model");
 const Property = require("../models/property.model");
 const Booking = require("../models/newBooking.model");
 
+
 exports.getAllAvailableBeds = async (req, res) => {
   try {
     const now = new Date();
