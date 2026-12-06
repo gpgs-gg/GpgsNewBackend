@@ -826,6 +826,7 @@ const finalPreviousDue =
 // ============================================================
 
 const getEmployeeSalary = asyncHandler(async (req, res) => {
+  
   const { employeeId, month, year } = req.query;
 
   // --------------------------------------------------------
@@ -919,7 +920,7 @@ const monthlySalary =
     adjustedAmount: salary?.adjustedAmount || 0,
     paidAmount: salary?.paidAmount || 0,
     deductedAmount: salary?.paidAmountDetails?.deductedAmount?.amount || 0,
-    previousDue: previousMonthDue,
+   previousDue: salary?.previousDue ?? previousMonthDue,
     month: salaryMonth,
     year: salaryYear,
   });

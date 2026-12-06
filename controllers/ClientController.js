@@ -3799,7 +3799,20 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
       {
         $match: matchQuery,
       },
-
+      {
+        $lookup: {
+          from: "properties",
+          localField: "propertyId",
+          foreignField: "_id",
+          as: "propertyDetails",
+        },
+      },
+      {
+        $unwind: {
+          path: "$propertyDetails",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
       // Calculate document completion for each client.
       {
         $project: {
@@ -3808,7 +3821,7 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
             clientName: "$fullName", // Change according to your Client schema
             callingNo: "$callingNo", // Change according to your Client schema
             mobileNo: "$mobileNo", // Change according to your Client schema
-            propertyCode: "$propertyCode",
+            propertyCode: "$propertyDetails.propertyCode",
             agreementLastDate: "$agreementLastDate",
           },
           photo: hasFiles("photo"),

@@ -171,19 +171,19 @@ const getAllTickets = asyncHandler(async (req, res) => {
   }
 
   // Property Filters
-  if (req.query.propertyCode) {
-    query["propertyId.propertyCode"] = {
-      $regex: getFilterValue(req.query.propertyCode),
-      $options: "i",
-    };
-  }
+  // if (req.query.propertyCode) {
+  //   query["propertyId.propertyCode"] = {
+  //     $regex: getFilterValue(req.query.propertyCode),
+  //     $options: "i",
+  //   };
+  // }
 
-  if (req.query.propertyLocation) {
-    query["propertyId.propertyLocation"] = {
-      $regex: getFilterValue(req.query.propertyLocation),
-      $options: "i",
-    };
-  }
+  // if (req.query.propertyLocation) {
+  //   query["propertyId.propertyLocation"] = {
+  //     $regex: getFilterValue(req.query.propertyLocation),
+  //     $options: "i",
+  //   };
+  // }
 
   const hasPropertyFilter =
     !!req.query.propertyCode || !!req.query.propertyLocation;
