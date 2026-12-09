@@ -987,7 +987,7 @@ exports.getAllTransactions = async (req, res) => {
         : pid;
     }
 
-// ---------------------------------------------------------
+    // ---------------------------------------------------------
     // Expense Type
     // ---------------------------------------------------------
 
@@ -1726,7 +1726,7 @@ exports.updateTransaction = async (req, res) => {
     if (req.body.expenseCategory !== undefined) {
       updates.expenseCategory = req.body.expenseCategory;
     }
-if (req.body.expenseType !== undefined) {
+    if (req.body.expenseType !== undefined) {
       updates.expenseType = String(req.body.expenseType).trim();
     }
     if (req.body.status !== undefined) {
@@ -2471,3 +2471,66 @@ exports.getTransactionByNarration = async (req, res) => {
 };
 
 
+
+exports.getClientTransactionsByClientIdForFnf = async (req, res) => {
+
+  try {
+    const { clientId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(clientId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid Client ID",
+      });
+    }
+
+    const accounts = [
+      { model: AC1Transaction, account: "AC1" },
+      { model: AC2Transaction, account: "AC2" },
+      { model: AC3Transaction, account: "AC3" },
+      { model: AC4Transaction, account: "AC4" },
+      { model: AC5Transaction, account: "AC5" },
+    ];
+
+    const clientObjectId = new mongoose.Types.ObjectId(clientId);
+
+    const results = await Promise.all(
+      accounts.map(async ({ model, account }) => {
+        const transactions = await model.find({
+          clientId: clientObjectId,
+        })
+          .select("narration deposit withdrawal valueDate")
+          .sort({ createdAt: -1 })
+          .lean();
+           
+        return transactions.map((transaction) => ({
+          
+          narration: transaction.narration || "",
+          deposit: transaction.deposit || 0,
+          withdrawal: transaction.withdrawal || 0,
+          valueDate: transaction.valueDate || 0,
+          account,
+        }));
+      })
+    );
+
+    const data = results
+      .flat()
+      .sort((a, b) => 0); // Account-wise results merged
+
+    return res.status(200).json({
+      success: true,
+      count: data.length,
+      data,
+    });
+
+  } catch (error) {
+    console.error("Get Client Transactions Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch client transactions",
+      error: error.message,
+    });
+  }
+};

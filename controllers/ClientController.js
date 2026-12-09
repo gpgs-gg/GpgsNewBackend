@@ -16,6 +16,7 @@ const calculateRentHistory = require("../utils/calculateRentHistory");
 const batchInsert = require("../utils/batchInsert");
 const clientRentHistoryModel = require("../models/clientRentHistory.model");
 const getDaysCount = require("../utils/getDaysCount");
+const Ticket = require("../models/ticket.model");
 
 const monthNames = [
   "January",
@@ -1513,6 +1514,124 @@ exports.getClientById = async (req, res) => {
 //   }
 // };
 
+
+
+const isEmptyDate = (value) => {
+  return value === null || value === undefined || value === "";
+};
+
+const isValidDate = (value) => {
+  if (isEmptyDate(value)) return false;
+
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime());
+};
+
+const isNullToDate = (oldValue, newValue) => {
+  return isEmptyDate(oldValue) && isValidDate(newValue);
+};
+
+const generateTicketId = async (session) => {
+  const year = new Date().getFullYear();
+  const prefix = `TKT-${year}-`;
+
+  const lastTicket = await Ticket.findOne({
+    ticketId: { $regex: `^${prefix}` },
+  })
+    .sort({ createdAt: -1, _id: -1 })
+    .session(session || null);
+
+  let nextNumber = 1;
+
+  if (lastTicket?.ticketId) {
+    const lastNumber = parseInt(lastTicket.ticketId.split("-").pop(), 10);
+    if (!Number.isNaN(lastNumber)) {
+      nextNumber = lastNumber + 1;
+    }
+  }
+
+  return `${prefix}${String(nextNumber).padStart(4, "0")}`;
+};
+
+// Internal controller function - called from updateClient
+ const createNoticeTicket = async (client, oldData, session) => {
+  const noticeFields = [
+    {
+      field: "noticeStartDate",
+      label: "Notice Start Date (NSD)",
+    },
+    {
+      field: "noticeLastDate",
+      label: "Notice Last Date (NLD)",
+    },
+    {
+      field: "clientVacatingDate",
+      label: "Client Vacating Date (CVD)",
+    },
+  ];
+
+  const newlyAddedDates = noticeFields.filter(({ field }) =>
+    isNullToDate(oldData[field], client[field]),
+  );
+
+  // No date changed from empty to a valid date
+  if (newlyAddedDates.length === 0) {
+    return null;
+  }
+
+  const ticketId = await generateTicketId(session);
+
+  const formatDate = (value) => {
+    if (!isValidDate(value)) return "Not Added";
+
+    return new Date(value).toLocaleDateString("en-IN");
+  };
+
+  const description = [
+    "Automatic Notice Ticket Created",
+    "",
+    `Newly Added Notice Dates: ${newlyAddedDates
+      .map((item) => item.label)
+      .join(", ")}`,
+    "",
+    `Notice Start Date (NSD): ${formatDate(client.noticeStartDate)}`,
+    `Notice Last Date (NLD): ${formatDate(client.noticeLastDate)}`,
+    `Client Vacating Date (CVD): ${formatDate(client.clientVacatingDate)}`,
+  ].join("\n");
+
+const ticketData = {
+  ticketId,
+  propertyId: client.propertyId?._id || client.propertyId,
+
+  dateCreated: new Date(),
+
+  title: `Client Notice - ${client.fullName || ""}`,
+  description,
+
+  targetDate: isValidDate(client.clientVacatingDate)
+    ? new Date(client.clientVacatingDate)
+    : null,
+
+  bedNo: client.bedId?.bedNo || client.bedNo || "",
+  roomNo: client.bedId?.roomNo || client.roomNo || "",
+
+  category: "Handover",
+  department: "Sales",
+
+  status: "Open",
+  priority: "Medium",
+
+  createdBy: "GPGS",
+  createdByName: "GPGS",
+};
+
+  const [ticket] = await Ticket.create([ticketData], {
+    ...(session ? { session } : {}),
+  });
+
+  return ticket;
+};
+
 exports.updateClient = async (req, res) => {
   try {
     const client = await Client.findById(req.params.id)
@@ -1544,6 +1663,7 @@ exports.updateClient = async (req, res) => {
     // Old Values
     const oldData = {
       clientDoj: client.clientDoj,
+      noticeStartDate: client.noticeStartDate,
       noticeLastDate: client.noticeLastDate,
       clientVacatingDate: client.clientVacatingDate,
       bedId: client.bedId?.toString(),
@@ -2010,6 +2130,20 @@ exports.updateClient = async (req, res) => {
         // SAVE CLIENT
         // ========================================================
         await client.save({ session });
+
+        const createdTicket = await createNoticeTicket(
+          client,
+          oldData,
+          session,
+        );
+
+        // if (createdTicket) {
+        //   console.log("Automatic Ticket Created:", {
+        //     ticketId: createdTicket.ticketId,
+        //     category: createdTicket.category,
+        //     department: createdTicket.department,
+        //   });
+        // }
         // ========================================================
         // UPDATE USER ACTIVE STATUS
         // ========================================================
@@ -3041,7 +3175,9 @@ exports.generateSingleClientMonthlyRent = async (req, res) => {
     const today = new Date();
     const month = today.getMonth() + 1;
     const year = today.getFullYear();
-    const todayFilterDate = today.toISOString().split("T")[0];
+    const todayFilterDate = `${today.getFullYear()}-${String(
+      today.getMonth() + 1,
+    ).padStart(2, "0")}-01`;
 
     // const todayFilterDate = new Date().toISOString().split("T")[0];
     const clients = await Client.find({

@@ -168,8 +168,8 @@ const calculateCurrentDue = ({
 }) => {
   return roundAmount(
     (Number(previousDue) || 0) +
-      (Number(payableSalary) || 0) -
-      (Number(paidAmount) || 0),
+    (Number(payableSalary) || 0) -
+    (Number(paidAmount) || 0),
   );
 };
 // ============================================================
@@ -296,8 +296,8 @@ const calculateSalaryData = ({
   // ----------------------------------------------------------
   const perDaySalary =
     arguments[0]?.perDaySalary !== undefined &&
-    arguments[0]?.perDaySalary !== null &&
-    Number.isFinite(Number(arguments[0].perDaySalary))
+      arguments[0]?.perDaySalary !== null &&
+      Number.isFinite(Number(arguments[0].perDaySalary))
       ? Number(arguments[0].perDaySalary)
       : calculatePerDaySalary(normalizedMonthlySalary, month, year);
   // ----------------------------------------------------------
@@ -385,7 +385,7 @@ const getSalaries = asyncHandler(async (req, res) => {
     employeeId = "",
     month = "",
     year = "",
-    department=""
+    department = ""
   } = req.query;
 
   // ==========================================================
@@ -443,19 +443,17 @@ const getSalaries = asyncHandler(async (req, res) => {
   // EMPLOYEE FILTER
   // ==========================================================
 
-  const employeeFilter = {
-    loginEnabled: true,
-  };
+  const employeeFilter = {};
 
   if (employeeId?.trim()) {
     employeeFilter.employeeId = employeeId.trim();
   }
 
 
-// DEPARTMENT FILTER
-if (department?.trim()) {
-  employeeFilter.department = department.trim();
-}
+  // DEPARTMENT FILTER
+  if (department?.trim()) {
+    employeeFilter.department = department.trim();
+  }
   // ==========================================================
   // SEARCH
   // ==========================================================
@@ -597,7 +595,11 @@ if (department?.trim()) {
         as: "attendance",
       },
     },
-
+    {
+      $match: {
+        $or: [{ loginEnabled: true }, { "attendance.0": { $exists: true } }],
+      },
+    },
     // --------------------------------------------------------
     // SORT
     // --------------------------------------------------------
@@ -657,26 +659,26 @@ if (department?.trim()) {
       // ========================================================
       // CALCULATE EVERYTHING DYNAMICALLY
       // ========================================================
-const monthlySalary =
-  Number(salary.paidAmount) > 0 &&
-  salary.monthlySalary !== undefined &&
-  salary.monthlySalary !== null &&
-  Number.isFinite(Number(salary.monthlySalary))
-    ? Number(salary.monthlySalary)
-    : Number(employee.employeeSalary) || 0;
+      const monthlySalary =
+        Number(salary.paidAmount) > 0 &&
+          salary.monthlySalary !== undefined &&
+          salary.monthlySalary !== null &&
+          Number.isFinite(Number(salary.monthlySalary))
+          ? Number(salary.monthlySalary)
+          : Number(employee.employeeSalary) || 0;
 
       // Use saved per-day salary when available.
       // Otherwise calculate it using the resolved monthly salary.
       const perDaySalary =
         salary.perDaySalary !== undefined &&
-        salary.perDaySalary !== null &&
-        Number.isFinite(Number(salary.perDaySalary))
+          salary.perDaySalary !== null &&
+          Number.isFinite(Number(salary.perDaySalary))
           ? Number(salary.perDaySalary)
           : calculatePerDaySalary(monthlySalary, selectedMonth, selectedYear);
-const finalPreviousDue =
-  salary.isPreviousDueManual === true
-    ? Number(salary.previousDue) || 0
-    : previousMonthDue;
+      const finalPreviousDue =
+        salary.isPreviousDueManual === true
+          ? Number(salary.previousDue) || 0
+          : previousMonthDue;
       const calculated = calculateSalaryData({
         attendance,
         paidLeaveDays: salary.paidLeaveDays || 0,
@@ -685,7 +687,7 @@ const finalPreviousDue =
         adjustedAmount: salary.adjustedAmount || 0,
         paidAmount: salary.paidAmount || 0,
         deductedAmount: salary.paidAmountDetails?.deductedAmount?.amount || 0,
-   previousDue: finalPreviousDue,
+        previousDue: finalPreviousDue,
         month: selectedMonth,
         year: selectedYear,
       });
@@ -826,7 +828,7 @@ const finalPreviousDue =
 // ============================================================
 
 const getEmployeeSalary = asyncHandler(async (req, res) => {
-  
+
   const { employeeId, month, year } = req.query;
 
   // --------------------------------------------------------
@@ -897,18 +899,18 @@ const getEmployeeSalary = asyncHandler(async (req, res) => {
     salaryYear,
   );
 
-const monthlySalary =
-  Number(salary?.paidAmount) > 0 &&
-  salary?.monthlySalary !== undefined &&
-  salary?.monthlySalary !== null &&
-  Number.isFinite(Number(salary.monthlySalary))
-    ? Number(salary.monthlySalary)
-    : Number(employee.salary) || 0;
+  const monthlySalary =
+    Number(salary?.paidAmount) > 0 &&
+      salary?.monthlySalary !== undefined &&
+      salary?.monthlySalary !== null &&
+      Number.isFinite(Number(salary.monthlySalary))
+      ? Number(salary.monthlySalary)
+      : Number(employee.salary) || 0;
 
   const perDaySalary =
     salary?.perDaySalary !== undefined &&
-    salary?.perDaySalary !== null &&
-    Number.isFinite(Number(salary.perDaySalary))
+      salary?.perDaySalary !== null &&
+      Number.isFinite(Number(salary.perDaySalary))
       ? Number(salary.perDaySalary)
       : calculatePerDaySalary(monthlySalary, salaryMonth, salaryYear);
 
@@ -920,7 +922,7 @@ const monthlySalary =
     adjustedAmount: salary?.adjustedAmount || 0,
     paidAmount: salary?.paidAmount || 0,
     deductedAmount: salary?.paidAmountDetails?.deductedAmount?.amount || 0,
-   previousDue: salary?.previousDue ?? previousMonthDue,
+    previousDue: salary?.previousDue ?? previousMonthDue,
     month: salaryMonth,
     year: salaryYear,
   });
@@ -1281,28 +1283,28 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
 
     const specialPerks = Array.isArray(adjustmentDetails.specialPerks)
       ? adjustmentDetails.specialPerks
-          .map((item) => ({
-            label: typeof item?.label === "string" ? item.label.trim() : "",
+        .map((item) => ({
+          label: typeof item?.label === "string" ? item.label.trim() : "",
 
-            amount: Math.max(Number(item?.amount) || 0, 0),
+          amount: Math.max(Number(item?.amount) || 0, 0),
 
-            comments:
-              typeof item?.comments === "string" ? item.comments.trim() : "",
-          }))
-          .filter((item) => item.label || item.amount > 0 || item.comments)
+          comments:
+            typeof item?.comments === "string" ? item.comments.trim() : "",
+        }))
+        .filter((item) => item.label || item.amount > 0 || item.comments)
       : safeAdjustmentDetails.specialPerks;
 
     const deductions = Array.isArray(adjustmentDetails.deductions)
       ? adjustmentDetails.deductions
-          .map((item) => ({
-            label: typeof item?.label === "string" ? item.label.trim() : "",
+        .map((item) => ({
+          label: typeof item?.label === "string" ? item.label.trim() : "",
 
-            amount: Math.max(Number(item?.amount) || 0, 0),
+          amount: Math.max(Number(item?.amount) || 0, 0),
 
-            comments:
-              typeof item?.comments === "string" ? item.comments.trim() : "",
-          }))
-          .filter((item) => item.label || item.amount > 0 || item.comments)
+          comments:
+            typeof item?.comments === "string" ? item.comments.trim() : "",
+        }))
+        .filter((item) => item.label || item.amount > 0 || item.comments)
       : safeAdjustmentDetails.deductions;
 
     // IMPORTANT:
@@ -1807,9 +1809,9 @@ const getEmployeeExistingSalaries = asyncHandler(async (req, res) => {
       // PER DAY SALARY
       const perDaySalary =
         salary.perDaySalary !== undefined &&
-        salary.perDaySalary !== null &&
-        Number.isFinite(Number(salary.perDaySalary)) &&
-        Number(salary.perDaySalary) > 0
+          salary.perDaySalary !== null &&
+          Number.isFinite(Number(salary.perDaySalary)) &&
+          Number(salary.perDaySalary) > 0
           ? Number(salary.perDaySalary)
           : calculatePerDaySalary(monthlySalary, salary.month, salary.year);
 

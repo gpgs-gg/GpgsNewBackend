@@ -8,6 +8,11 @@ router.post("/upload", verifyJWT,  bankController.upload.single("file"), bankCon
 router.put("/transaction-received", verifyJWT,  bankController.updateClientRentHistoryReceived);
 router.get("/", verifyJWT, bankController.getAllTransactions);
 router.get(
+  "/client/:clientId",
+  verifyJWT,
+  bankController.getClientTransactionsByClientIdForFnf
+);
+router.get(
   "/amountFromNarration/:narration",
   verifyJWT,
   bankController.getTransactionByNarration
@@ -21,5 +26,6 @@ router.post(
   "/generate-test-transactions",verifyJWT,
   bankController.generateTestTransactions
 );
+
 
 module.exports = router;

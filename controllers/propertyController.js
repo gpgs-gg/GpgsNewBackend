@@ -537,6 +537,180 @@ const getPropertyDropdown = async (req, res) => {
     });
   }
 };
+
+//  proepty attachment get
+
+const getPropertyAgreementDashboardStats = async (req, res) => {
+  try {
+    const hasAttachment = {
+      $gt: [
+        {
+          $size: {
+            $filter: {
+              input: {
+                $cond: [
+                  { $isArray: "$agreement.attachment" },
+                  "$agreement.attachment",
+                  [],
+                ],
+              },
+              as: "file",
+              cond: {
+                $ne: [
+                  {
+                    $trim: {
+                      input: {
+                        $convert: {
+                          input: "$$file",
+                          to: "string",
+                          onError: "",
+                          onNull: "",
+                        },
+                      },
+                    },
+                  },
+                  "",
+                ],
+              },
+            },
+          },
+        },
+        0,
+      ],
+    };
+
+    const stats = await Property.aggregate([
+      {
+        $project: {
+          propertyCode: 1,
+          propertyLocation: 1,
+          propertyAddress: 1,
+          status: 1,
+          attachmentSubmitted: hasAttachment,
+        },
+      },
+      {
+        $group: {
+          _id: null,
+
+          totalProperties: { $sum: 1 },
+
+          submitted: {
+            $sum: {
+              $cond: ["$attachmentSubmitted", 1, 0],
+            },
+          },
+
+          pending: {
+            $sum: {
+              $cond: ["$attachmentSubmitted", 0, 1],
+            },
+          },
+
+          submittedProperties: {
+            $push: {
+              $cond: [
+                "$attachmentSubmitted",
+                {
+                  _id: "$_id",
+                  propertyCode: "$propertyCode",
+                  propertyLocation: "$propertyLocation",
+                  propertyAddress: "$propertyAddress",
+                  status: "$status",
+                },
+                null,
+              ],
+            },
+          },
+
+          pendingProperties: {
+            $push: {
+              $cond: [
+                "$attachmentSubmitted",
+                null,
+                {
+                  _id: "$_id",
+                  propertyCode: "$propertyCode",
+                  propertyLocation: "$propertyLocation",
+                  propertyAddress: "$propertyAddress",
+                  status: "$status",
+                },
+              ],
+            },
+          },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          totalProperties: 1,
+          submitted: 1,
+          pending: 1,
+
+          completionPercentage: {
+            $cond: [
+              { $gt: ["$totalProperties", 0] },
+              {
+                $round: [
+                  {
+                    $multiply: [
+                      {
+                        $divide: ["$submitted", "$totalProperties"],
+                      },
+                      100,
+                    ],
+                  },
+                  2,
+                ],
+              },
+              0,
+            ],
+          },
+
+          submittedProperties: {
+            $filter: {
+              input: "$submittedProperties",
+              as: "item",
+              cond: { $ne: ["$$item", null] },
+            },
+          },
+
+          pendingProperties: {
+            $filter: {
+              input: "$pendingProperties",
+              as: "item",
+              cond: { $ne: ["$$item", null] },
+            },
+          },
+        },
+      },
+    ]);
+
+    const result = stats[0] || {
+      totalProperties: 0,
+      submitted: 0,
+      pending: 0,
+      completionPercentage: 0,
+      submittedProperties: [],
+      pendingProperties: [],
+    };
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error("Property Agreement Dashboard Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch property agreement dashboard statistics",
+      error: error.message,
+    });
+  }
+};
+
+
 module.exports = {
   createProperty,
   getAllProperties,
@@ -545,5 +719,6 @@ module.exports = {
   deleteProperty,
   addWorklog,
   deleteMultipleProperties,
-  getPropertyDropdown
+  getPropertyDropdown,
+  getPropertyAgreementDashboardStats
 };

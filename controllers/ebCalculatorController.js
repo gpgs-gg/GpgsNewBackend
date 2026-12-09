@@ -122,6 +122,9 @@ exports.getPropertyEbClients = async (req, res) => {
     // ACTIVE CLIENTS FOR EB CYCLE
     // ==========================================
 
+    cycleStartDate = String(cycleStartDate).slice(0, 10);
+cycleEndDate = String(cycleEndDate).slice(0, 10);
+
     const clients = await Client.find({
       propertyId,
 

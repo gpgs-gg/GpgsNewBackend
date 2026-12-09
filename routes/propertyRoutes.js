@@ -11,7 +11,8 @@ const {
   deleteProperty,
   addWorklog,
   getPropertyDropdown,
-  deleteMultipleProperties
+  deleteMultipleProperties,
+  getPropertyAgreementDashboardStats
 } = require("../controllers/propertyController");
 const { verifyJWT } = require("../middleware/verifyJWT");
 
@@ -23,6 +24,10 @@ router.post("/", upload.fields([
   { name: "agreement[attachment]", maxCount: 10, }
 
 ]),verifyJWT, createProperty
+);
+router.get(
+  "/property-agreement-dashboard-stats",
+  getPropertyAgreementDashboardStats,
 );
 router.get("/", verifyJWT, getAllProperties);
 router.get("/:id",verifyJWT, getPropertyById);
@@ -38,8 +43,6 @@ router.put(
 router.delete("/:id",verifyJWT, deleteProperty);
 router.delete("/",verifyJWT, deleteMultipleProperties);
 router.post("/:id/worklog",verifyJWT, addWorklog);
-
-
 
 // ............
 

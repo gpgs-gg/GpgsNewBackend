@@ -55,12 +55,29 @@ const createLead = asyncHandler(async (req, res) => {
         ? lastLead.LeadNo + 1
         : 1;
 
+      const diffInDays = Math.floor(
+        (new Date(`${today}T00:00:00`) -
+          new Date(`${existingLead.Date}T00:00:00`)) /
+        (1000 * 60 * 60 * 24)
+      );
+
+      const isCompletedOrLost = [
+        "Completed",
+        "Lost",
+      ].includes(existingLead.LeadStatus);
+
       const updatedLead = await Lead.findByIdAndUpdate(
         existingLead._id,
         {
-          LeadNo,
-          Date: today,
-          Time: currentTime,
+          $set: {
+            LeadNo,
+            Date: today,
+            Time: currentTime,
+
+            ...((diffInDays > 3 && isCompletedOrLost) && {
+              LeadStatus: "New",
+            }),
+          },
         },
         {
           new: true,
@@ -99,7 +116,7 @@ const createLead = asyncHandler(async (req, res) => {
         if (currentIndex !== -1) {
           TeamCode =
             teamCodes[
-              (currentIndex + 1) % teamCodes.length
+            (currentIndex + 1) % teamCodes.length
             ];
         }
       }
@@ -329,6 +346,35 @@ const bulkCreateLead = asyncHandler(async (req, res) => {
       // -----------------------------------------------------
       // Move existing lead to today.
       // Other existing fields remain unchanged.
+      // updateData.push({
+      //   id: oldLead._id,
+
+      //   LeadNo: startNo++,
+
+      //   Date: today,
+
+      //   Time: time,
+      //    LeadStatus: "New",
+      // });
+
+      // continue;
+
+
+
+      // -----------------------------------------------------
+      // SAME NUMBER + OLD DATE
+      // -----------------------------------------------------
+      const oldLeadDate = new Date(`${oldLead.Date}T00:00:00`);
+      const todayDate = new Date(`${today}T00:00:00`);
+
+      const diffInDays = Math.floor(
+        (todayDate - oldLeadDate) / (1000 * 60 * 60 * 24)
+      );
+      const isCompletedOrLost = [
+        "Completed",
+        "Lost",
+      ].includes(oldLead.LeadStatus);
+
       updateData.push({
         id: oldLead._id,
 
@@ -337,7 +383,10 @@ const bulkCreateLead = asyncHandler(async (req, res) => {
         Date: today,
 
         Time: time,
-         LeadStatus: "New",
+
+        ...((diffInDays > 3 && isCompletedOrLost) && {
+          LeadStatus: "New"
+        }),
       });
 
       continue;
@@ -355,7 +404,7 @@ const bulkCreateLead = asyncHandler(async (req, res) => {
 
       TeamCode:
         teamAutoAssignment &&
-        teamCodes.length
+          teamCodes.length
           ? teamCodes[teamIndex]
           : "",
 
@@ -396,7 +445,7 @@ const bulkCreateLead = asyncHandler(async (req, res) => {
           LeadNo: item.LeadNo,
           Date: item.Date,
           Time: item.Time,
-           LeadStatus: item.LeadStatus,
+          LeadStatus: item.LeadStatus,
         },
       },
       {
@@ -570,7 +619,157 @@ const getAllLeads = asyncHandler(async (req, res) => {
   });
 });
 
+
+// const getAllLeads = asyncHandler(async (req, res) => {
+//   const page = Math.max(Number(req.query.page) || 1, 1);
+//   const limit = Math.max(Number(req.query.limit) || 10, 1);
+//   const skip = (page - 1) * limit;
+
+//   const query = { IsActive: true };
+
+//   // Search
+//   if (req.query.search) {
+//     const search = req.query.search;
+
+//     query.$or = [
+//       { ClientName: { $regex: search, $options: "i" } },
+//       { CallingNo: { $regex: search, $options: "i" } },
+//       { WhatsAppNo: { $regex: search, $options: "i" } },
+//       { LeadSource: { $regex: search, $options: "i" } },
+//     ];
+
+//     if (!isNaN(search)) {
+//       query.$or.push({
+//         LeadNo: Number(search),
+//       });
+//     }
+//   }
+
+//   // DEFAULT FILTER
+//   if (req.query.defaultFilter === "true") {
+//     query.$or = [
+//       {
+//         Date: {
+//           $gte: req.query.DateFrom,
+//           $lte: req.query.DateTo,
+//         },
+//       },
+//       {
+//         FollowupDate: req.query.FollowupDate,
+//       },
+//     ];
+//   } else {
+//     // Created Date Range
+//     if (req.query.DateFrom || req.query.DateTo) {
+//       query.Date = {};
+
+//       if (req.query.DateFrom) {
+//         query.Date.$gte = req.query.DateFrom;
+//       }
+
+//       if (req.query.DateTo) {
+//         query.Date.$lte = req.query.DateTo;
+//       }
+//     }
+
+//     // Followup Date
+//     if (req.query.FollowupDate) {
+//       query.FollowupDate = req.query.FollowupDate;
+//     }
+//   }
+
+//   // Other Filters
+//   if (req.query.LeadStatus)
+//     query.LeadStatus = req.query.LeadStatus;
+
+//   if (req.query.Assignee)
+//     query.Assignee = req.query.Assignee;
+
+//   if (req.query.TeamCode)
+//     query.TeamCode = req.query.TeamCode;
+
+//   if (req.query.LeadSource)
+//     query.LeadSource = req.query.LeadSource;
+
+//   if (req.query.Reason)
+//     query.Reason = req.query.Reason;
+
+//   if (req.query.FieldMember)
+//     query.FieldMember = req.query.FieldMember;
+
+//   if (req.query.Gender)
+//     query.Gender = req.query.Gender;
+
+//   // Total Records
+//   const totalRecords = await Lead.countDocuments(query);
+
+//   // Get Leads
+//   const leads = await Lead.find(query)
+//     .sort({ LeadNo: -1 })
+//     .skip(skip)
+//     .limit(limit)
+//     .lean();
+
+//   // Get Unique Employee IDs
+//   const employeeIds = [
+//     ...new Set(
+//       leads
+//         .map((lead) => lead.Assignee)
+//         .filter(
+//           (id) =>
+//             id &&
+//             mongoose.Types.ObjectId.isValid(String(id))
+//         )
+//         .map((id) => String(id))
+//     ),
+//   ];
+
+//   // Fetch Employees
+//   const employees = await Employee.find({
+//     _id: { $in: employeeIds },
+//   })
+//     .select("_id employeeName")
+//     .lean();
+//   console.log(employees)
+//   // Employee ID -> Name Map
+//   const employeeMap = new Map(
+//     employees.map((emp) => [
+//       String(emp._id),
+//       emp.employeeName,
+//     ])
+//   );
+
+//   // Add AssigneeName
+//   const updatedLeads = leads.map((lead) => ({
+//     ...lead,
+//     Assignee:
+//       employeeMap.get(String(lead.Assignee)) || "",
+//   }));
+
+//   // Response
+//   res.status(200).json({
+//     success: true,
+//     page,
+//     limit,
+//     totalRecords,
+//     totalPages: Math.ceil(totalRecords / limit),
+//     hasNextPage: page < Math.ceil(totalRecords / limit),
+//     hasPrevPage: page > 1,
+//     count: updatedLeads.length,
+//     data: updatedLeads,
+//   });
+// });
+
+
+
+
+
+
+
+
+
 // ================= GET BY ID =================
+
 const getLeadById = asyncHandler(async (req, res) => {
   const lead =
     await Lead.findById(req.params.id);
