@@ -1554,7 +1554,7 @@ const generateTicketId = async (session) => {
 };
 
 // Internal controller function - called from updateClient
- const createNoticeTicket = async (client, oldData, session) => {
+const createNoticeTicket = async (client, oldData, session) => {
   const noticeFields = [
     {
       field: "noticeStartDate",
@@ -1598,7 +1598,11 @@ const generateTicketId = async (session) => {
     `Notice Last Date (NLD): ${formatDate(client.noticeLastDate)}`,
     `Client Vacating Date (CVD): ${formatDate(client.clientVacatingDate)}`,
   ].join("\n");
+const bedId = client.bedId?._id || client.bedId;
 
+const bed = bedId
+  ? await Bed.findById(bedId).select("roomNo bedNo")
+  : null;
 const ticketData = {
   ticketId,
   propertyId: client.propertyId?._id || client.propertyId,
@@ -1612,8 +1616,8 @@ const ticketData = {
     ? new Date(client.clientVacatingDate)
     : null,
 
-  bedNo: client.bedId?.bedNo || client.bedNo || "",
-  roomNo: client.bedId?.roomNo || client.roomNo || "",
+  bedNo: client.bedId?.bedNo || bed?.bedNo || "",
+  roomNo: client.bedId?.roomNo || bed?.roomNo || "",
 
   category: "Handover",
   department: "Sales",

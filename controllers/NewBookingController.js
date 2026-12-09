@@ -5,7 +5,7 @@ const Property = require("../models/property.model")
 const Bed = require("../models/bed.model");
 const { createWorkLog, generateWorkLogs } = require("../utils/worklog");
 const Employee = require("../models/employee.model");
-
+const Ticket = require("../models/ticket.model");
 
 
 
@@ -605,6 +605,106 @@ exports.getBookingById = async (req, res) => {
   }
 };
 
+
+
+const generateTicketId = async (session) => {
+  const year = new Date().getFullYear();
+  const prefix = `TKT-${year}-`;
+
+  const lastTicket = await Ticket.findOne({
+    ticketId: { $regex: `^${prefix}` },
+  })
+    .sort({ createdAt: -1, _id: -1 })
+    .session(session || null);
+
+  let nextNumber = 1;
+
+  if (lastTicket?.ticketId) {
+    const lastNumber = parseInt(lastTicket.ticketId.split("-").pop(), 10);
+    if (!Number.isNaN(lastNumber)) {
+      nextNumber = lastNumber + 1;
+    }
+  }
+
+  return `${prefix}${String(nextNumber).padStart(4, "0")}`;
+};
+
+const createBookingPossessionTicket = async (booking) => {
+  const ticketId = await generateTicketId();
+
+  // Fetch property details
+  const propertyId = booking.propertyId?._id || booking.propertyId;
+
+  const property = propertyId
+    ? await Property.findById(propertyId).select("propertyCode")
+    : null;
+  // Fetch client details
+ const clientName = booking.fullName || "Unknown Client";
+
+ console.log("Booking Client Name:", clientName);
+  // Fetch bed details
+  const bedId = booking.bedId?._id || booking.bedId;
+
+  const bed = bedId ? await Bed.findById(bedId).select("roomNo bedNo") : null;
+
+  const formatTicketDateTime = (value) => {
+    if (!value || Number.isNaN(new Date(value).getTime())) {
+      return "";
+    }
+
+    const date = new Date(value);
+
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+
+    let hours = date.getHours();
+    const minutes = String(date.getMinutes()).padStart(2, "0");
+
+    const ampm = hours >= 12 ? "PM" : "AM";
+
+    hours = hours % 12 || 12;
+
+    return `${year}-${month}-${day} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
+  };
+
+  const ticketData = {
+    ticketId,
+
+    propertyId,
+
+    dateCreated: formatTicketDateTime(new Date()),
+
+    title: `Booking Possession - ${clientName}`,
+
+    description: [
+      "Automatic Possession Ticket Created",
+      "",
+      `Property Code: ${property?.propertyCode || "Not Added"}`,
+      `Room No: ${bed?.roomNo || "Not Added"}`,
+      `Bed No: ${bed?.bedNo || "Not Added"}`,
+      `Client DOJ: ${formatTicketDateTime(booking.clientDoj) || "Not Added"}`,
+    ].join("\n"),
+
+    targetDate: formatTicketDateTime(booking.clientDoj),
+
+    bedNo: bed?.bedNo || "",
+    roomNo: bed?.roomNo || "",
+
+    category: "Possession",
+    department: "Sales",
+
+    status: "Open",
+    // priority: "Medium",
+
+    createdBy: "GPGS",
+    createdByName: "GPGS",
+  };
+
+  const ticket = await Ticket.create(ticketData);
+
+  return ticket;
+};
 // UPDATE BOOKING
 exports.updateBooking = async (req, res) => {
   try {
@@ -797,10 +897,31 @@ exports.updateBooking = async (req, res) => {
     // ============================================================
     // UPDATE BOOKING
     // ============================================================
+     const oldBookingStatus = booking.status;
     Object.assign(booking, updateData);
     booking.workLogs = workLogs;
 
     const updatedBooking = await booking.save();
+
+
+    // ============================================================
+    // AUTOMATIC POSSESSION TICKET
+    // NOT BOOKED -> BOOKED
+    // ============================================================
+
+    if (
+      oldBookingStatus === "Not Booked" &&
+      updatedBooking.status === "Booked"
+    ) {
+      const createdTicket = await createBookingPossessionTicket(updatedBooking);
+
+      console.log("Automatic Possession Ticket Created:", {
+        ticketId: createdTicket.ticketId,
+        category: createdTicket.category,
+        department: createdTicket.department,
+      });
+    }
+
 
     res.status(200).json({
       success: true,
