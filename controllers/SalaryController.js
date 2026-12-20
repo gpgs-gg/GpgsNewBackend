@@ -1097,7 +1097,7 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
     paidAmountDetails,
     newWorkLog,
     comments,
-    previousDue,
+    previousDue,generateSalarySlip,
   } = req.body;
   // console.log(11111111111111, previousDue);
   // ============================================================
@@ -1235,6 +1235,18 @@ const upsertEmployeeSalary = asyncHandler(async (req, res) => {
     salary.paidAmountDetails,
   );
 
+
+  // ============================================================
+  // GENERATE SALARY SLIP STATUS
+  // ============================================================
+
+  if (generateSalarySlip !== undefined) {
+    if (typeof generateSalarySlip !== "boolean") {
+      throw new ApiError(400, "Invalid salary slip generation status.");
+    }
+
+    salary.generateSalarySlip = generateSalarySlip;
+  }
   // ============================================================
   // PAID LEAVE DAYS
   // ============================================================

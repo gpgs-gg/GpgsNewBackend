@@ -629,24 +629,8 @@ const generateTicketId = async (session) => {
   return `${prefix}${String(nextNumber).padStart(4, "0")}`;
 };
 
+
 const createBookingPossessionTicket = async (booking) => {
-  const ticketId = await generateTicketId();
-
-  // Fetch property details
-  const propertyId = booking.propertyId?._id || booking.propertyId;
-
-  const property = propertyId
-    ? await Property.findById(propertyId).select("propertyCode")
-    : null;
-  // Fetch client details
- const clientName = booking.fullName || "Unknown Client";
-
- console.log("Booking Client Name:", clientName);
-  // Fetch bed details
-  const bedId = booking.bedId?._id || booking.bedId;
-
-  const bed = bedId ? await Bed.findById(bedId).select("roomNo bedNo") : null;
-
   const formatTicketDateTime = (value) => {
     if (!value || Number.isNaN(new Date(value).getTime())) {
       return "";
@@ -662,49 +646,111 @@ const createBookingPossessionTicket = async (booking) => {
     const minutes = String(date.getMinutes()).padStart(2, "0");
 
     const ampm = hours >= 12 ? "PM" : "AM";
-
     hours = hours % 12 || 12;
 
     return `${year}-${month}-${day} ${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
   };
 
-  const ticketData = {
-    ticketId,
+  const clientName = booking.fullName || "Unknown Client";
 
+  // Helper function
+  const createTicket = async ({
     propertyId,
+    bedId,
+    doj,
+    titlePrefix,
+  }) => {
+    const ticketId = await generateTicketId();
 
-    dateCreated: formatTicketDateTime(new Date()),
+    const property = propertyId
+      ? await Property.findById(propertyId).select("propertyCode")
+      : null;
 
-    title: `Booking Possession - ${clientName}`,
+    const bed = bedId
+      ? await Bed.findById(bedId).select("roomNo bedNo")
+      : null;
 
-    description: [
-      "Automatic Possession Ticket Created",
-      "",
-      `Property Code: ${property?.propertyCode || "Not Added"}`,
-      `Room No: ${bed?.roomNo || "Not Added"}`,
-      `Bed No: ${bed?.bedNo || "Not Added"}`,
-      `Client DOJ: ${formatTicketDateTime(booking.clientDoj) || "Not Added"}`,
-    ].join("\n"),
+    const ticketData = {
+      ticketId,
+      propertyId,
 
-    targetDate: formatTicketDateTime(booking.clientDoj),
+      dateCreated: formatTicketDateTime(new Date()),
 
-    bedNo: bed?.bedNo || "",
-    roomNo: bed?.roomNo || "",
+      title: `${titlePrefix} - ${clientName}`,
 
-    category: "Possession",
-    department: "Sales",
+      description: [
+        `Automatic ${titlePrefix} Ticket Created`,
+        "",
+        `Property Code: ${property?.propertyCode || "Not Added"}`,
+        `Room No: ${bed?.roomNo || "Not Added"}`,
+        `Bed No: ${bed?.bedNo || "Not Added"}`,
+        `Client DOJ: ${formatTicketDateTime(doj) || "Not Added"}`,
+      ].join("\n"),
 
-    status: "Open",
-    // priority: "Medium",
+      targetDate: formatTicketDateTime(doj),
 
-    createdBy: "GPGS",
-    createdByName: "GPGS",
+      bedNo: bed?.bedNo || "",
+      roomNo: bed?.roomNo || "",
+
+      category: "Possession",
+      department: "Sales",
+
+      status: "Open",
+
+      createdBy: "GPGS",
+      createdByName: "GPGS",
+    };
+
+    return await Ticket.create(ticketData);
   };
 
-  const ticket = await Ticket.create(ticketData);
+  // 1. Main Booking Ticket
+  const propertyId = booking.propertyId?._id || booking.propertyId;
+  const bedId = booking.bedId?._id || booking.bedId;
 
-  return ticket;
+  const mainTicket = await createTicket({
+    propertyId,
+    bedId,
+    doj: booking.clientDoj,
+    titlePrefix: "Booking Possession",
+  });
+
+  let temporaryTicket = null;
+
+  // 2. Temporary Booking Ticket
+  const temporaryPropertyId =
+    booking.temporaryPropertyId?._id || booking.temporaryPropertyId;
+
+  const temporaryBedId =
+    booking.temporaryBedId?._id || booking.temporaryBedId;
+
+  if (
+    temporaryPropertyId &&
+    temporaryBedId &&
+    booking.temporaryClientDoj
+  ) {
+    temporaryTicket = await createTicket({
+      propertyId: temporaryPropertyId,
+      bedId: temporaryBedId,
+      doj: booking.temporaryClientDoj,
+      titlePrefix: "Temporary Booking Possession",
+    });
+  }
+
+  // Return both tickets + main ticket fields for old code compatibility
+  return {
+    ...mainTicket.toObject(),
+    mainTicket,
+    temporaryTicket,
+  };
 };
+
+
+
+
+
+
+
 // UPDATE BOOKING
 exports.updateBooking = async (req, res) => {
   try {

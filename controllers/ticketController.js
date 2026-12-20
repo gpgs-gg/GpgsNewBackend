@@ -441,6 +441,7 @@ const getTicketDashboard = asyncHandler(async (req, res) => {
     Acknowledged: statusData.Acknowledged || 0,
     Assigned: statusData.Assigned || 0,
     "In Progress": statusData["In Progress"] || 0,
+    "On Hold": statusData["On Hold"] || 0,
     Resolved: statusData.Resolved || 0,
     Closed: statusData.Closed || 0,
     ReOpen: statusData.ReOpen || 0,
@@ -463,6 +464,7 @@ const getTicketDashboard = asyncHandler(async (req, res) => {
     acknowledged: statusCounts.Acknowledged,
     assigned: statusCounts.Assigned,
     inProgress: statusCounts["In Progress"],
+    onHold: statusCounts["On Hold"],
     resolved: statusCounts.Resolved,
     closed: statusCounts.Closed,
     critical: priorityCounts.Critical,
@@ -608,7 +610,6 @@ const getTicketById = asyncHandler(async (req, res) => {
 
 
 const getTicketNavigation = asyncHandler(async (req, res) => {
-  
   const currentTicket = await Ticket.findById(req.params.id)
     .select("_id createdAt")
     .lean();
@@ -617,80 +618,241 @@ const getTicketNavigation = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Ticket not found");
   }
 
-  const query = {};
+  const getFilterValue = (value) => {
+    if (value && typeof value === "object") {
+      return value.value ?? value.label ?? "";
+    }
+    return value;
+  };
 
-  if (req.query.search) {
-    query.$or = [
-      { ticketId: { $regex: req.query.search, $options: "i" } },
-      { title: { $regex: req.query.search, $options: "i" } },
-      { description: { $regex: req.query.search, $options: "i" } },
-      { propertyCode: { $regex: req.query.search, $options: "i" } },
-    ];
+  // Keep all filters in separate conditions.
+  // This prevents search $or from being overwritten by navigation $or.
+  const conditions = [];
+
+  // Search
+  if (req.query.search?.trim()) {
+    const searchRegex = {
+      $regex: req.query.search.trim(),
+      $options: "i",
+    };
+
+    conditions.push({
+      $or: [
+        { ticketId: searchRegex },
+        { title: searchRegex },
+        { description: searchRegex },
+        { createdBy: searchRegex },
+        { createdByName: searchRegex },
+        { "propertyData.propertyCode": searchRegex },
+        { "propertyData.propertyLocation": searchRegex },
+      ],
+    });
   }
 
-  if (req.query.status) query.status = req.query.status;
-  if (req.query.priority) query.priority = req.query.priority;
-  if (req.query.category) query.category = req.query.category;
-  if (req.query.department) query.department = req.query.department;
-  if (req.query.assignee) query.assignee = req.query.assignee;
-  if (req.query.manager) query.manager = req.query.manager;
-  if (req.query.propertyCode) query.propertyCode = req.query.propertyCode;
-  if (req.query.propertyLocation)
-    query.propertyLocation = req.query.propertyLocation;
-  if (req.query.customerImpacted)
-    query.customerImpacted = req.query.customerImpacted;
-  if (req.query.escalated)
-    query.escalated = req.query.escalated;
+  // Created By
+  if (req.query.createdBy) {
+    const createdBy = getFilterValue(req.query.createdBy);
 
+    conditions.push({
+      $or: [
+        { createdBy: { $regex: createdBy, $options: "i" } },
+        { createdByName: { $regex: createdBy, $options: "i" } },
+      ],
+    });
+  }
+
+  // Status
+  const rawStatus = req.query.status ?? req.query["status[]"];
+
+  if (rawStatus) {
+    const statuses = (Array.isArray(rawStatus) ? rawStatus : [rawStatus])
+      .flatMap((status) => String(status).split(","))
+      .map((status) => status.trim())
+      .filter(Boolean);
+
+    if (statuses.length) {
+      conditions.push({
+        status: { $in: statuses },
+      });
+    }
+  }
+
+  // Other filters
+  const filters = [
+    "priority",
+    "category",
+    "department",
+    "assignee",
+    "customerImpacted",
+    "escalated",
+    "manager",
+  ];
+
+  filters.forEach((field) => {
+    if (req.query[field] !== undefined && req.query[field] !== "") {
+      conditions.push({
+        [field]: getFilterValue(req.query[field]),
+      });
+    }
+  });
+
+  // Late Status
   if (req.query.lateStatus === "LateAcknowledged") {
-    query.lateAcknowledged = "Yes";
+    conditions.push({ lateAcknowledged: "Yes" });
   }
 
   if (req.query.lateStatus === "LateResolved") {
-    query.lateResolved = "Yes";
+    conditions.push({ lateResolved: "Yes" });
   }
 
-  const currentCreatedAt = currentTicket.createdAt;
-  const currentId = currentTicket._id;
+  // Created Date Filter
+  if (req.query.dateFrom || req.query.dateTo) {
+    const createdAt = {};
 
-  // Previous = next newer ticket in table order
-  const previousTicket = await Ticket.findOne({
-    ...query,
-    $or: [
-      {
-        createdAt: { $gt: currentCreatedAt },
-      },
-      {
-        createdAt: currentCreatedAt,
-        _id: { $gt: currentId },
-      },
-    ],
-  })
-    .sort({ createdAt: 1, _id: 1 })
-    .select("_id")
-    .lean();
+    if (req.query.dateFrom) {
+      const fromDate = new Date(req.query.dateFrom);
+      fromDate.setHours(0, 0, 0, 0);
+      createdAt.$gte = fromDate;
+    }
 
-  // Next = next older ticket in table order
-  const nextTicket = await Ticket.findOne({
-    ...query,
-    $or: [
+    if (req.query.dateTo) {
+      const toDate = new Date(req.query.dateTo);
+      toDate.setHours(0, 0, 0, 0);
+
+      const nextDay = new Date(toDate);
+      nextDay.setDate(nextDay.getDate() + 1);
+
+      createdAt.$lt = nextDay;
+    }
+
+    conditions.push({ createdAt });
+  }
+
+  // Target Date Filter
+  if (req.query.targetDateFrom || req.query.targetDateTo) {
+    const targetDate = {};
+
+    if (req.query.targetDateFrom) {
+      targetDate.$gte = req.query.targetDateFrom;
+    }
+
+    if (req.query.targetDateTo) {
+      targetDate.$lte = req.query.targetDateTo + " 99";
+    }
+
+    conditions.push({ targetDate });
+  }
+
+  // Property filters require lookup
+  const hasPropertyFilter =
+    !!req.query.propertyCode || !!req.query.propertyLocation;
+
+  const needsPropertyLookup = hasPropertyFilter || !!req.query.search?.trim();
+
+  // Property Code
+  if (req.query.propertyCode) {
+    conditions.push({
+      "propertyData.propertyCode": {
+        $regex: getFilterValue(req.query.propertyCode),
+        $options: "i",
+      },
+    });
+  }
+
+  // Property Location
+  if (req.query.propertyLocation) {
+    conditions.push({
+      "propertyData.propertyLocation": {
+        $regex: getFilterValue(req.query.propertyLocation),
+        $options: "i",
+      },
+    });
+  }
+
+  // Common aggregation pipeline
+  const buildNavigationPipeline = (direction) => {
+    const isPrevious = direction === "previous";
+
+    const navigationCondition = isPrevious
+      ? {
+          $or: [
+            { createdAt: { $gt: currentTicket.createdAt } },
+            {
+              createdAt: currentTicket.createdAt,
+              _id: { $gt: currentTicket._id },
+            },
+          ],
+        }
+      : {
+          $or: [
+            { createdAt: { $lt: currentTicket.createdAt } },
+            {
+              createdAt: currentTicket.createdAt,
+              _id: { $lt: currentTicket._id },
+            },
+          ],
+        };
+
+    const pipeline = [];
+
+    if (needsPropertyLookup) {
+      pipeline.push(
+        {
+          $lookup: {
+            from: "properties",
+            localField: "propertyId",
+            foreignField: "_id",
+            pipeline: [
+              {
+                $project: {
+                  propertyCode: 1,
+                  propertyLocation: 1,
+                },
+              },
+            ],
+            as: "propertyData",
+          },
+        },
+        {
+          $unwind: {
+            path: "$propertyData",
+            preserveNullAndEmptyArrays: true,
+          },
+        },
+      );
+    }
+
+    pipeline.push(
       {
-        createdAt: { $lt: currentCreatedAt },
+        $match: {
+          $and: [...conditions, navigationCondition],
+        },
       },
       {
-        createdAt: currentCreatedAt,
-        _id: { $lt: currentId },
+        $sort: isPrevious
+          ? { createdAt: 1, _id: 1 }
+          : { createdAt: -1, _id: -1 },
       },
-    ],
-  })
-    .sort({ createdAt: -1, _id: -1 })
-    .select("_id")
-    .lean();
+      { $limit: 1 },
+      {
+        $project: {
+          _id: 1,
+        },
+      },
+    );
+
+    return pipeline;
+  };
+
+  const [previousResult, nextResult] = await Promise.all([
+    Ticket.aggregate(buildNavigationPipeline("previous")),
+    Ticket.aggregate(buildNavigationPipeline("next")),
+  ]);
 
   res.status(200).json({
     success: true,
-    previousId: previousTicket?._id || null,
-    nextId: nextTicket?._id || null,
+    previousId: previousResult[0]?._id || null,
+    nextId: nextResult[0]?._id || null,
   });
 });
 

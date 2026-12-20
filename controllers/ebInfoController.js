@@ -277,8 +277,10 @@ const getElectricityBillData = asyncHandler(async (req, res) => {
         monthlyQuery.ebPaidStatus = ebPaidStatus.trim();
     }
 
-    if (assignee?.trim()) {
-        monthlyQuery.assignee = assignee.trim();
+   const isNotAssigned = assignee?.trim() === "Not Assigned";
+
+    if (assignee?.trim() && !isNotAssigned) {
+      monthlyQuery.assignee = assignee.trim();
     }
 
     if (reviewer?.trim()) {
@@ -300,12 +302,21 @@ const getElectricityBillData = asyncHandler(async (req, res) => {
         status || ebPaidStatus || EBCycle || assignee || reviewer
     );
         
+if (isNotAssigned) {
+  filteredProperties = properties.filter((property) => {
+    const monthly = monthlyMap.get(property._id.toString());
 
-    if (hasMonthlyFilters) {
-        filteredProperties = properties.filter((property) =>
-            monthlyMap.has(property._id.toString())
-        );
-    }
+    // No monthly record = Not Assigned
+    if (!monthly) return true;
+
+    // Monthly record exists but assignee is empty
+    return !monthly.assignee || !monthly.assignee.trim();
+  });
+} else if (hasMonthlyFilters) {
+  filteredProperties = properties.filter((property) =>
+    monthlyMap.has(property._id.toString()),
+  );
+}
 
     const totalRecords = filteredProperties.length;
 

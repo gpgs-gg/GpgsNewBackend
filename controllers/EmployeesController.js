@@ -310,7 +310,10 @@ const getEmployeeDetails = asyncHandler(async (req, res) => {
   if (statusId) {
     filter.status = statusId;
   }
-
+// Only employees whose login is enabled
+if (statusId === "active") {
+  filter.loginEnabled = true;
+}
   // ============================================================
   // OTHER FILTERS
   // ============================================================
@@ -1360,9 +1363,329 @@ const getManagerEmployees = async (req, res) => {
     });
   }
 };
-// ============================================================
-// GET EMPLOYEE WORKLOGS
-// ============================================================
+const getEmployeeDocumentDashboardStats = asyncHandler(async (req, res) => {
+  try {
+    // A document is submitted only if its URL is non-empty.
+    const hasPhoto = {
+      $gt: [
+        {
+          $strLenCP: {
+            $trim: {
+              input: {
+                $ifNull: ["$documents.photo.url", ""],
+              },
+            },
+          },
+        },
+        0,
+      ],
+    };
+
+    const hasBankPassbook = {
+      $gt: [
+        {
+          $strLenCP: {
+            $trim: {
+              input: {
+                $ifNull: ["$documents.bankDetails.url", ""],
+              },
+            },
+          },
+        },
+        0,
+      ],
+    };
+
+    const hasAadhar = {
+      $gt: [
+        {
+          $size: {
+            $filter: {
+              input: {
+                $cond: [
+                  { $isArray: "$documents.aadharCard" },
+                  "$documents.aadharCard",
+                  [],
+                ],
+              },
+              as: "file",
+              cond: {
+                $gt: [
+                  {
+                    $strLenCP: {
+                      $trim: {
+                        input: {
+                          $ifNull: ["$$file.url", ""],
+                        },
+                      },
+                    },
+                  },
+                  0,
+                ],
+              },
+            },
+          },
+        },
+        0,
+      ],
+    };
+
+    const stats = await Employee.aggregate([
+      // Only employees with enabled login
+      {
+        $match: {
+          loginEnabled: true,
+        },
+      },
+      {
+        $project: {
+          employeeId: 1,
+          employeeName: 1,
+          department: 1,
+          teamCode: 1,
+          status: 1,
+          designation: 1,
+          photoSubmitted: hasPhoto,
+          aadharSubmitted: hasAadhar,
+          bankPassbookSubmitted: hasBankPassbook,
+        },
+      },
+
+      {
+        $addFields: {
+          isIncomplete: {
+            $or: [
+              { $eq: ["$photoSubmitted", false] },
+              { $eq: ["$aadharSubmitted", false] },
+              { $eq: ["$bankPassbookSubmitted", false] },
+            ],
+          },
+        },
+      },
+
+      {
+        $group: {
+          _id: null,
+
+          totalEmployees: { $sum: 1 },
+
+          photoSubmitted: {
+            $sum: { $cond: ["$photoSubmitted", 1, 0] },
+          },
+
+          photoPending: {
+            $sum: { $cond: ["$photoSubmitted", 0, 1] },
+          },
+
+          aadharSubmitted: {
+            $sum: { $cond: ["$aadharSubmitted", 1, 0] },
+          },
+
+          aadharPending: {
+            $sum: { $cond: ["$aadharSubmitted", 0, 1] },
+          },
+
+          bankPassbookSubmitted: {
+            $sum: { $cond: ["$bankPassbookSubmitted", 1, 0] },
+          },
+
+          bankPassbookPending: {
+            $sum: { $cond: ["$bankPassbookSubmitted", 0, 1] },
+          },
+
+          incompleteEmployeesCount: {
+            $sum: { $cond: ["$isIncomplete", 1, 0] },
+          },
+
+          missingPhotoEmployees: {
+            $push: {
+              $cond: [
+                "$photoSubmitted",
+                null,
+                {
+                  _id: "$_id",
+                  employeeId: "$employeeId",
+                  employeeName: "$employeeName",
+                  department: "$department",
+                  teamCode: "$teamCode",
+                  status: "$status",
+                  designation: "$designation",
+                },
+              ],
+            },
+          },
+
+          missingAadharEmployees: {
+            $push: {
+              $cond: [
+                "$aadharSubmitted",
+                null,
+                {
+                  _id: "$_id",
+                  employeeId: "$employeeId",
+                  employeeName: "$employeeName",
+                  department: "$department",
+                  teamCode: "$teamCode",
+                  status: "$status",
+                  designation: "$designation",
+                },
+              ],
+            },
+          },
+
+          missingBankPassbookEmployees: {
+            $push: {
+              $cond: [
+                "$bankPassbookSubmitted",
+                null,
+                {
+                  _id: "$_id",
+                  employeeId: "$employeeId",
+                  employeeName: "$employeeName",
+                  department: "$department",
+                  teamCode: "$teamCode",
+                  status: "$status",
+                  designation: "$designation",
+                },
+              ],
+            },
+          },
+
+          incompleteEmployees: {
+            $push: {
+              $cond: [
+                "$isIncomplete",
+                {
+                  _id: "$_id",
+                  employeeId: "$employeeId",
+                  employeeName: "$employeeName",
+                  department: "$department",
+                  teamCode: "$teamCode",
+                  status: "$status",
+                  designation: "$designation",
+                  photoSubmitted: "$photoSubmitted",
+                  aadharSubmitted: "$aadharSubmitted",
+                  bankPassbookSubmitted: "$bankPassbookSubmitted",
+                },
+                null,
+              ],
+            },
+          },
+        },
+      },
+
+      {
+        $project: {
+          _id: 0,
+
+          totalEmployees: 1,
+
+          photoSubmitted: 1,
+          photoPending: 1,
+
+          aadharSubmitted: 1,
+          aadharPending: 1,
+
+          bankPassbookSubmitted: 1,
+          bankPassbookPending: 1,
+
+          incompleteEmployeesCount: 1,
+
+          completionPercentage: {
+            $cond: [
+              { $gt: ["$totalEmployees", 0] },
+              {
+                $round: [
+                  {
+                    $multiply: [
+                      {
+                        $divide: [
+                          {
+                            $add: [
+                              "$photoSubmitted",
+                              "$aadharSubmitted",
+                              "$bankPassbookSubmitted",
+                            ],
+                          },
+                          { $multiply: ["$totalEmployees", 3] },
+                        ],
+                      },
+                      100,
+                    ],
+                  },
+                  2,
+                ],
+              },
+              0,
+            ],
+          },
+
+          missingPhotoEmployees: {
+            $filter: {
+              input: "$missingPhotoEmployees",
+              as: "item",
+              cond: { $ne: ["$$item", null] },
+            },
+          },
+
+          missingAadharEmployees: {
+            $filter: {
+              input: "$missingAadharEmployees",
+              as: "item",
+              cond: { $ne: ["$$item", null] },
+            },
+          },
+
+          missingBankPassbookEmployees: {
+            $filter: {
+              input: "$missingBankPassbookEmployees",
+              as: "item",
+              cond: { $ne: ["$$item", null] },
+            },
+          },
+
+          incompleteEmployees: {
+            $filter: {
+              input: "$incompleteEmployees",
+              as: "item",
+              cond: { $ne: ["$$item", null] },
+            },
+          },
+        },
+      },
+    ]);
+
+    const result = stats[0] || {
+      totalEmployees: 0,
+      photoSubmitted: 0,
+      photoPending: 0,
+      aadharSubmitted: 0,
+      aadharPending: 0,
+      bankPassbookSubmitted: 0,
+      bankPassbookPending: 0,
+      incompleteEmployeesCount: 0,
+      completionPercentage: 0,
+      missingPhotoEmployees: [],
+      missingAadharEmployees: [],
+      missingBankPassbookEmployees: [],
+      incompleteEmployees: [],
+    };
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error("Employee Document Dashboard Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch employee document dashboard statistics",
+      error: error.message,
+    });
+  }
+});
+
 
 // ============================================================
 // EXPORTS
@@ -1382,4 +1705,26 @@ module.exports = {
   toggleEmployeeLoginController,
   getLoginEnabledEmployeesController,
   getManagerEmployees,
+  getEmployeeDocumentDashboardStats,
+};
+
+// ============================================================
+// EXPORTS
+// ============================================================
+
+module.exports = {
+  LoginUser,
+
+  getEmployeeDetails,
+  getEmployeeById,
+
+  createEmployee,
+  updateEmployee,
+  deleteEmployee,
+
+  EmployeeDocumentUpload,
+  toggleEmployeeLoginController,
+  getLoginEnabledEmployeesController,
+  getManagerEmployees,
+  getEmployeeDocumentDashboardStats,
 };

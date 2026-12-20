@@ -542,6 +542,10 @@ const getPropertyDropdown = async (req, res) => {
 
 const getPropertyAgreementDashboardStats = async (req, res) => {
   try {
+    // Check expiry against today's date
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
     const hasAttachment = {
       $gt: [
         {
@@ -579,6 +583,68 @@ const getPropertyAgreementDashboardStats = async (req, res) => {
       ],
     };
 
+    // IMPORTANT: Your schema stores agreementEndDate as a String.
+    // Convert it into a Date before comparing.
+    const isAgreementExpired = {
+      $let: {
+        vars: {
+          expiryDate: {
+            $convert: {
+              input: "$agreement.agreementEndDate",
+              to: "date",
+              onError: null,
+              onNull: null,
+            },
+          },
+        },
+        in: {
+          $and: [
+            { $ne: ["$$expiryDate", null] },
+            { $lt: ["$$expiryDate", today] },
+          ],
+        },
+      },
+    };
+
+    //  upcoming agreement expiry within 30 days
+    // Check agreements expiring within the next 30 days
+    const isAgreementExpiringSoon = {
+      $let: {
+        vars: {
+          expiryDate: {
+            $convert: {
+              input: "$agreement.agreementEndDate",
+              to: "date",
+              onError: null,
+              onNull: null,
+            },
+          },
+        },
+        in: {
+          $and: [
+            { $ne: ["$$expiryDate", null] },
+
+            // Not already expired
+            { $gte: ["$$expiryDate", today] },
+
+            // Expiring within the next 30 days
+            {
+              $lte: [
+                "$$expiryDate",
+                {
+                  $dateAdd: {
+                    startDate: today,
+                    unit: "day",
+                    amount: 30,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+
     const stats = await Property.aggregate([
       {
         $project: {
@@ -586,7 +652,10 @@ const getPropertyAgreementDashboardStats = async (req, res) => {
           propertyLocation: 1,
           propertyAddress: 1,
           status: 1,
+          propertyEndDate: "$agreement.propertyEndDate",
           attachmentSubmitted: hasAttachment,
+          agreementExpired: isAgreementExpired,
+          agreementExpiringSoon: isAgreementExpiringSoon,
         },
       },
       {
@@ -638,6 +707,55 @@ const getPropertyAgreementDashboardStats = async (req, res) => {
               ],
             },
           },
+
+          // ADD: Count expired agreements
+          expired: {
+            $sum: {
+              $cond: ["$agreementExpired", 1, 0],
+            },
+          },
+
+          // ADD: Collect expired property records
+          expiredProperties: {
+            $push: {
+              $cond: [
+                "$agreementExpired",
+                {
+                  _id: "$_id",
+                  propertyCode: "$propertyCode",
+                  propertyLocation: "$propertyLocation",
+                  propertyAddress: "$propertyAddress",
+                  status: "$status",
+                  propertyEndDate: "$propertyEndDate",
+                },
+                null,
+              ],
+            },
+          },
+          // Count agreements expiring within 30 days
+          upcomingExpiry: {
+            $sum: {
+              $cond: ["$agreementExpiringSoon", 1, 0],
+            },
+          },
+
+          // Collect upcoming expiry properties
+          upcomingExpiryProperties: {
+            $push: {
+              $cond: [
+                "$agreementExpiringSoon",
+                {
+                  _id: "$_id",
+                  propertyCode: "$propertyCode",
+                  propertyLocation: "$propertyLocation",
+                  propertyAddress: "$propertyAddress",
+                  status: "$status",
+                  propertyEndDate: "$propertyEndDate",
+                },
+                null,
+              ],
+            },
+          },
         },
       },
       {
@@ -646,6 +764,8 @@ const getPropertyAgreementDashboardStats = async (req, res) => {
           totalProperties: 1,
           submitted: 1,
           pending: 1,
+          expired: 1,
+          upcomingExpiry: 1,
 
           completionPercentage: {
             $cond: [
@@ -682,6 +802,22 @@ const getPropertyAgreementDashboardStats = async (req, res) => {
               cond: { $ne: ["$$item", null] },
             },
           },
+
+          // ADD: Return only expired properties
+          expiredProperties: {
+            $filter: {
+              input: "$expiredProperties",
+              as: "item",
+              cond: { $ne: ["$$item", null] },
+            },
+          },
+          upcomingExpiryProperties: {
+            $filter: {
+              input: "$upcomingExpiryProperties",
+              as: "item",
+              cond: { $ne: ["$$item", null] },
+            },
+          },
         },
       },
     ]);
@@ -690,9 +826,13 @@ const getPropertyAgreementDashboardStats = async (req, res) => {
       totalProperties: 0,
       submitted: 0,
       pending: 0,
+      expired: 0,
+      upcomingExpiry: 0,
       completionPercentage: 0,
       submittedProperties: [],
       pendingProperties: [],
+      expiredProperties: [],
+      upcomingExpiryProperties: [],
     };
 
     return res.status(200).json({

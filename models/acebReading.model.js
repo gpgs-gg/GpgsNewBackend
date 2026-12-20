@@ -16,7 +16,10 @@ const RoomReadingSchema = new mongoose.Schema(
       type: Number,
       default: 0
     },
-
+previousReadingComment: {
+      type: String,
+      default: "",
+    },
     consumedUnits: {
       type: Number,
       default: 0

@@ -150,6 +150,15 @@ const salarySchema = new mongoose.Schema(
       min: 2000,
       index: true,
     },
+// =====================================================
+    // SALARY SLIP GENERATION
+    // =====================================================
+
+    generateSalarySlip: {
+      type: Boolean,
+      default: true,
+    },
+
     totalDaysInMonth: {
       type: Number,
       default: 0,

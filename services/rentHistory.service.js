@@ -272,7 +272,7 @@ const generateMonthlyRent = async () => {
   let month = today.getMonth() + 1;
   let year = today.getFullYear();
   // 20th ko next month's rent history generate hogi
-  if (today.getDate() >= 20) {
+  if (today.getDate() >= 10) {
     month++;
     if (month > 12) {
       month = 1;
@@ -281,7 +281,7 @@ const generateMonthlyRent = async () => {
   }
   // Client filtering ke liye bhi next month ki 1st date use hogi
   let todayFilterDate;
-  if (today.getDate() >= 20) {
+  if (today.getDate() >= 10) {
     const filterDate = new Date(today.getFullYear(), today.getMonth() + 1, 1);
     todayFilterDate = `${filterDate.getFullYear()}-${String(
       filterDate.getMonth() + 1,

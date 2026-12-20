@@ -1598,36 +1598,36 @@ const createNoticeTicket = async (client, oldData, session) => {
     `Notice Last Date (NLD): ${formatDate(client.noticeLastDate)}`,
     `Client Vacating Date (CVD): ${formatDate(client.clientVacatingDate)}`,
   ].join("\n");
-const bedId = client.bedId?._id || client.bedId;
+  const bedId = client.bedId?._id || client.bedId;
 
-const bed = bedId
-  ? await Bed.findById(bedId).select("roomNo bedNo")
-  : null;
-const ticketData = {
-  ticketId,
-  propertyId: client.propertyId?._id || client.propertyId,
+  const bed = bedId
+    ? await Bed.findById(bedId).select("roomNo bedNo")
+    : null;
+  const ticketData = {
+    ticketId,
+    propertyId: client.propertyId?._id || client.propertyId,
 
-  dateCreated: new Date(),
+    dateCreated: new Date(),
 
-  title: `Client Notice - ${client.fullName || ""}`,
-  description,
+    title: `Client Notice - ${client.fullName || ""}`,
+    description,
 
-  targetDate: isValidDate(client.clientVacatingDate)
-    ? new Date(client.clientVacatingDate)
-    : null,
+    targetDate: isValidDate(client.clientVacatingDate)
+      ? new Date(client.clientVacatingDate)
+      : null,
 
-  bedNo: client.bedId?.bedNo || bed?.bedNo || "",
-  roomNo: client.bedId?.roomNo || bed?.roomNo || "",
+    bedNo: client.bedId?.bedNo || bed?.bedNo || "",
+    roomNo: client.bedId?.roomNo || bed?.roomNo || "",
 
-  category: "Handover",
-  department: "Sales",
+    category: "Handover",
+    department: "Sales",
 
-  status: "Open",
-  priority: "Medium",
+    status: "Open",
+    priority: "Medium",
 
-  createdBy: "GPGS",
-  createdByName: "GPGS",
-};
+    createdBy: "GPGS",
+    createdByName: "GPGS",
+  };
 
   const [ticket] = await Ticket.create([ticketData], {
     ...(session ? { session } : {}),
@@ -3815,6 +3815,14 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
     const todayDate = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Kolkata",
     }).format(new Date());
+
+    // Calculate next 30 days
+    const next30Days = new Date(`${todayDate}T00:00:00.000Z`);
+
+    next30Days.setUTCDate(next30Days.getUTCDate() + 30);
+
+    const next30DaysDate = next30Days.toISOString().slice(0, 10);
+
     // Check whether a document array contains at least one non-empty file.
     const hasFiles = (field) => ({
       $let: {
@@ -3988,6 +3996,23 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
               },
             ],
           },
+          agreementUpcomingExpiry: {
+            $and: [
+              hasValue("agreementLastDate"),
+              {
+                $gte: [
+                  { $substrBytes: ["$agreementLastDate", 0, 10] },
+                  todayDate,
+                ],
+              },
+              {
+                $lte: [
+                  { $substrBytes: ["$agreementLastDate", 0, 10] },
+                  next30DaysDate,
+                ],
+              },
+            ],
+          },
           clientRentalAgreement: hasFiles("clientRentalAgreement"),
           clientPoliceNOC: hasFiles("clientPoliceNOC"),
 
@@ -4014,6 +4039,7 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
           clientDocsStatusSubmitted: sumIf("$clientDocsStatus"),
           parentDocsStatusSubmitted: sumIf("$parentDocsStatus"),
           expiredClients: sumIf("$agreementExpired"),
+          upcomingExpiryClients: sumIf("$agreementUpcomingExpiry"),
           fullyCompleted: sumIf({
             $and: [
               "$photo",
@@ -4105,6 +4131,12 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
               client: "$client",
             },
           },
+          upcomingExpiryClientList: {
+            $push: {
+              upcoming: "$agreementUpcomingExpiry",
+              client: "$client",
+            },
+          },
         },
       },
     ]);
@@ -4151,6 +4183,9 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
     // Expired agreement clients
     const expiredClientList = (result.expiredClientList || [])
       .filter((item) => item.expired)
+      .map((item) => item.client);
+    const upcomingExpiryClientList = (result.upcomingExpiryClientList || [])
+      .filter((item) => item.upcoming)
       .map((item) => item.client);
     const documents = [
       {
@@ -4202,6 +4237,8 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
         totalClients,
         expiredClients: result.expiredClients,
         expiredClientList,
+        upcomingExpiryClients: result.upcomingExpiryClients || 0,
+        upcomingExpiryClientList,
         completed,
         remaining,
         completionPercentage: totalClients

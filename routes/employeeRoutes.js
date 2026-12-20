@@ -10,7 +10,7 @@ const {
   deleteEmployee,
   EmployeeDocumentUpload,
   toggleEmployeeLoginController,
-  getLoginEnabledEmployeesController,getManagerEmployees
+  getLoginEnabledEmployeesController,getManagerEmployees , getEmployeeDocumentDashboardStats
 } = require("../controllers/EmployeesController");
 const {verifyJWT} = require("../middleware/verifyJWT");
 
@@ -60,6 +60,7 @@ router.get("/login-enabled", verifyJWT, getLoginEnabledEmployeesController);
 // SINGLE EMPLOYEE
 // ============================================================
 router.get("/managers",verifyJWT, getManagerEmployees);
+router.get("/document-dashboard-stats", verifyJWT, getEmployeeDocumentDashboardStats);
 router.patch("/toggle-login",verifyJWT, toggleEmployeeLoginController);
 router.get("/:id",verifyJWT, getEmployeeById);
 

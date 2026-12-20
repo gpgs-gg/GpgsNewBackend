@@ -172,6 +172,7 @@ const createElectricityReading = asyncHandler(async (req, res) => {
       name: propertyArea.name,
       currentReading,
       previousReading,
+      previousReadingComment: room.previousReadingComment?.trim() || "",
       consumedUnits,
       aceb,
     });
@@ -385,6 +386,7 @@ const updateElectricityReading = asyncHandler(
         areaId: room.areaId,
         currentReading,
         previousReading,
+        previousReadingComment: room.previousReadingComment?.trim() || "",
         consumedUnits,
         aceb,
       });

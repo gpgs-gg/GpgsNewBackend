@@ -394,6 +394,15 @@ const getAttendanceRequestsByRequestedTo = asyncHandler(async (req, res) => {
       .lean(),
   ]);
 
+// Fetch attendance records for requested employee/date pairs
+
+  // Convert date into IST calendar date (YYYY-MM-DD)
+  const getISTDateKey = (date) => {
+    return new Date(new Date(date).getTime() + 5.5 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+  };
+
   // Fetch attendance records for the requested employee/date pairs
   const requestPairs = requests
     .map((request) => {
@@ -403,21 +412,20 @@ const getAttendanceRequestsByRequestedTo = asyncHandler(async (req, res) => {
 
       return {
         employeeId: request.requestedBy._id,
-        attendanceDate: request.attendanceDate,
+        dateKey: getISTDateKey(request.attendanceDate),
       };
     })
     .filter(Boolean);
 
   let attendanceMap = new Map();
 
-  if (requestPairs.length > 0) {
-    const orConditions = requestPairs.map(({ employeeId, attendanceDate }) => {
-      const date = new Date(attendanceDate);
+ if (requestPairs.length > 0) {
+    const orConditions = requestPairs.map(({ employeeId, dateKey }) => {
+      const [year, month, day] = dateKey.split("-").map(Number);
 
-      // IST day boundaries
+      // IST day start converted to UTC
       const startOfDay = new Date(
-        Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) -
-          5.5 * 60 * 60 * 1000,
+        Date.UTC(year, month - 1, day) - 5.5 * 60 * 60 * 1000,
       );
 
       const endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
@@ -439,9 +447,7 @@ const getAttendanceRequestsByRequestedTo = asyncHandler(async (req, res) => {
 
     attendanceMap = new Map(
       attendanceDocs.map((attendance) => [
-        `${attendance.employeeId}_${new Date(attendance.attendanceDate)
-          .toISOString()
-          .slice(0, 10)}`,
+        `${attendance.employeeId}_${getISTDateKey(attendance.attendanceDate)}`,
         attendance,
       ]),
     );
@@ -449,14 +455,15 @@ const getAttendanceRequestsByRequestedTo = asyncHandler(async (req, res) => {
 
   const data = requests.map((request) => {
     const employeeId = request.requestedBy?._id;
-    const dateKey = new Date(request.attendanceDate).toISOString().slice(0, 10);
+
+    const dateKey = getISTDateKey(request.attendanceDate);
 
     const attendance = attendanceMap.get(`${employeeId}_${dateKey}`);
 
     return {
       ...request,
-      inTime: attendance?.inTime || null,
-      outTime: attendance?.outTime || null,
+      inTime: attendance?.inTime ?? null,
+      outTime: attendance?.outTime ?? null,
       attendanceStatus: attendance?.status ?? null,
     };
   });
