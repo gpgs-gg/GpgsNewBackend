@@ -38,11 +38,6 @@ exports.getPropertyEbClients = async (req, res) => {
     if (startDate && endDate) {
       cycleStartDate = startDate;
       cycleEndDate = endDate;
-
-      console.log("EB CYCLE FROM FRONTEND:", {
-        cycleStartDate,
-        cycleEndDate,
-      });
     }
 
     // ==========================================
