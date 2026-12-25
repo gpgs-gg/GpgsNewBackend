@@ -182,7 +182,9 @@ const getElectricityBillData = asyncHandler(async (req, res) => {
         .filter((value) => Number.isInteger(value) && value >= 1 && value <= 31);
 
 
-    const propertyQuery = {};
+   const propertyQuery = {
+    status: "Active",
+};
 
     if (search?.trim()) {
         propertyQuery.propertyCode = {

@@ -498,7 +498,7 @@ exports.getAllBookings = async (req, res) => {
     }
 
     // ================= Global Search =================
- if (search?.trim()) {
+    if (search?.trim()) {
       const searchText = search.trim();
       const searchRegex = new RegExp(
         searchText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
@@ -630,6 +630,9 @@ const generateTicketId = async (session) => {
 };
 
 
+
+
+
 const createBookingPossessionTicket = async (booking) => {
   const formatTicketDateTime = (value) => {
     if (!value || Number.isNaN(new Date(value).getTime())) {
@@ -652,13 +655,18 @@ const createBookingPossessionTicket = async (booking) => {
   };
 
   const clientName = booking.fullName || "Unknown Client";
+  const isDailyBooking = booking.bookingType === "Daily";
 
-  // Helper function
+  // Common ticket creation helper
   const createTicket = async ({
     propertyId,
     bedId,
     doj,
-    titlePrefix,
+    lastDate,
+    title,
+    ticketType,
+    bookingTypeText,
+    isHandover = false,
   }) => {
     const ticketId = await generateTicketId();
 
@@ -670,28 +678,52 @@ const createBookingPossessionTicket = async (booking) => {
       ? await Bed.findById(bedId).select("roomNo bedNo")
       : null;
 
+    const ticketTitle = `${title} - ${clientName}`;
+
+    const ticketDescription = [
+      `Automatic ${ticketType} Ticket Created`,
+      "",
+      `Client Name: ${clientName}`,
+      `Booking Type: ${bookingTypeText}`,
+      `Ticket Purpose: ${ticketType}`,
+      "",
+      `Property Code: ${property?.propertyCode || "Not Added"}`,
+      `Room No: ${bed?.roomNo || "Not Added"}`,
+      `Bed No: ${bed?.bedNo || "Not Added"}`,
+      "",
+      `Client DOJ: ${formatTicketDateTime(doj) || "Not Added"}`,
+      ...(lastDate
+        ? [`Client Last Date (CVD): ${formatTicketDateTime(lastDate) || "Not Added"}`]
+        : []),
+      "",
+      ...(isHandover
+        ? [
+            "Note: This is a separate Handover Ticket. Please complete the handover process according to the Client Vacating Date (CVD).",
+          ]
+        : [
+            "Note: Please complete the Possession process under this ticket.",
+          ]),
+    ].join("\n");
+
     const ticketData = {
       ticketId,
       propertyId,
 
       dateCreated: formatTicketDateTime(new Date()),
 
-      title: `${titlePrefix} - ${clientName}`,
+      title: ticketTitle,
+      description: ticketDescription,
 
-      description: [
-        `Automatic ${titlePrefix} Ticket Created`,
-        "",
-        `Property Code: ${property?.propertyCode || "Not Added"}`,
-        `Room No: ${bed?.roomNo || "Not Added"}`,
-        `Bed No: ${bed?.bedNo || "Not Added"}`,
-        `Client DOJ: ${formatTicketDateTime(doj) || "Not Added"}`,
-      ].join("\n"),
-
-      targetDate: formatTicketDateTime(doj),
+      // Possession target = DOJ
+      // Handover target = CVD
+      targetDate: formatTicketDateTime(
+        isHandover ? lastDate : doj
+      ),
 
       bedNo: bed?.bedNo || "",
       roomNo: bed?.roomNo || "",
 
+      // Keeping existing category to avoid changing existing category validation.
       category: "Possession",
       department: "Sales",
 
@@ -704,26 +736,64 @@ const createBookingPossessionTicket = async (booking) => {
     return await Ticket.create(ticketData);
   };
 
-  // 1. Main Booking Ticket
+  // Main booking details
   const propertyId = booking.propertyId?._id || booking.propertyId;
   const bedId = booking.bedId?._id || booking.bedId;
 
-  const mainTicket = await createTicket({
-    propertyId,
-    bedId,
-    doj: booking.clientDoj,
-    titlePrefix: "Booking Possession",
-  });
+  let mainTicket = null;
+  let dailyHandoverTicket = null;
 
-  let temporaryTicket = null;
+  // 1. Main Booking Possession
+  if (propertyId && bedId && booking.clientDoj) {
+    mainTicket = await createTicket({
+      propertyId,
+      bedId,
+      doj: booking.clientDoj,
+      lastDate: booking.clientLastDate,
 
-  // 2. Temporary Booking Ticket
+      title: isDailyBooking
+        ? "Daily Possession"
+        : "Booking Possession",
+
+      ticketType: "Possession",
+
+      bookingTypeText: isDailyBooking
+        ? "Daily Basis Booking"
+        : "Permanent Booking",
+
+      isHandover: false,
+    });
+
+    // 2. Daily Handover Ticket
+    if (isDailyBooking) {
+      dailyHandoverTicket = await createTicket({
+        propertyId,
+        bedId,
+        doj: booking.clientDoj,
+        lastDate: booking.clientLastDate,
+
+        title: "Daily Handover",
+
+        ticketType: "Handover",
+
+        bookingTypeText: "Daily Basis Booking",
+
+        isHandover: true,
+      });
+    }
+  }
+
+  // Temporary booking details
   const temporaryPropertyId =
     booking.temporaryPropertyId?._id || booking.temporaryPropertyId;
 
   const temporaryBedId =
     booking.temporaryBedId?._id || booking.temporaryBedId;
 
+  let temporaryTicket = null;
+  let temporaryHandoverTicket = null;
+
+  // 3. Temporary Possession Ticket
   if (
     temporaryPropertyId &&
     temporaryBedId &&
@@ -733,21 +803,52 @@ const createBookingPossessionTicket = async (booking) => {
       propertyId: temporaryPropertyId,
       bedId: temporaryBedId,
       doj: booking.temporaryClientDoj,
-      titlePrefix: "Temporary Booking Possession",
+      lastDate: booking.temporaryClientLastDate,
+
+      title: "Temporary Possession",
+
+      ticketType: "Possession",
+
+      bookingTypeText: "Temporary Booking",
+
+      isHandover: false,
+    });
+
+    // 4. Temporary Handover Ticket
+    temporaryHandoverTicket = await createTicket({
+      propertyId: temporaryPropertyId,
+      bedId: temporaryBedId,
+      doj: booking.temporaryClientDoj,
+      lastDate: booking.temporaryClientLastDate,
+
+      title: "Temporary Handover",
+
+      ticketType: "Handover",
+
+      bookingTypeText: "Temporary Booking",
+
+      isHandover: true,
     });
   }
 
-  // Return both tickets + main ticket fields for old code compatibility
+  // Return all tickets + backward compatibility
   return {
-    ...mainTicket.toObject(),
+    ...(mainTicket ? mainTicket.toObject() : {}),
+
     mainTicket,
+    dailyHandoverTicket,
+
     temporaryTicket,
+    temporaryHandoverTicket,
+
+    tickets: [
+      mainTicket,
+      dailyHandoverTicket,
+      temporaryTicket,
+      temporaryHandoverTicket,
+    ].filter(Boolean),
   };
 };
-
-
-
-
 
 
 
@@ -927,7 +1028,7 @@ exports.updateBooking = async (req, res) => {
         }),
       );
     }
-// ============================================================
+    // ============================================================
     // PAYMENT VERIFICATION WORKLOG
     // Only when loginEnabled changes from false to true
     // ============================================================
@@ -943,7 +1044,7 @@ exports.updateBooking = async (req, res) => {
     // ============================================================
     // UPDATE BOOKING
     // ============================================================
-     const oldBookingStatus = booking.status;
+    const oldBookingStatus = booking.status;
     Object.assign(booking, updateData);
     booking.workLogs = workLogs;
 

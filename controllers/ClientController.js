@@ -3994,6 +3994,17 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
                   todayDate,
                 ],
               },
+              {
+                $or: [
+                  { $eq: [{ $ifNull: ["$clientVacatingDate", ""] }, ""] },
+                  {
+                    $gt: [
+                      { $substrBytes: ["$clientVacatingDate", 0, 7] },
+                      todayDate.slice(0, 7),
+                    ],
+                  },
+                ],
+              },
             ],
           },
           agreementUpcomingExpiry: {
