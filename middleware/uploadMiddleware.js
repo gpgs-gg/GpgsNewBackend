@@ -14,7 +14,6 @@
 
 // module.exports = upload;
 
-
 const multer = require("multer");
 const path = require("path");
 
@@ -41,22 +40,22 @@ const allowedExtensions = [
   ".webm",
 ];
 
+
 const fileFilter = (req, file, cb) => {
   const extension = path.extname(file.originalname).toLowerCase();
 
-  const isValid =
-    allowedMimeTypes.includes(file.mimetype) &&
-    allowedExtensions.includes(extension);
+  const isMimeValid = allowedMimeTypes.includes(file.mimetype);
 
-  if (!isValid) {
-    return cb(
-      new Error(
-        "Invalid file format. Only images, PDF and videos are allowed.",
-      ),
-    );
+  // Blob files may have no extension
+  const isExtensionValid = !extension || allowedExtensions.includes(extension);
+
+  if (isMimeValid && isExtensionValid) {
+    return cb(null, true);
   }
 
-  cb(null, true);
+  return cb(
+    new Error("Invalid file format. Only images, PDF and videos are allowed."),
+  );
 };
 
 const upload = multer({

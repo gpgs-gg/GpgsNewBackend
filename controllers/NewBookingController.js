@@ -724,7 +724,7 @@ const createBookingPossessionTicket = async (booking) => {
       roomNo: bed?.roomNo || "",
 
       // Keeping existing category to avoid changing existing category validation.
-      category: "Possession",
+      category: isHandover ? "Handover" : "Possession",
       department: "Sales",
 
       status: "Open",

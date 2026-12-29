@@ -1553,6 +1553,39 @@ const generateTicketId = async (session) => {
   return `${prefix}${String(nextNumber).padStart(4, "0")}`;
 };
 
+
+
+
+const getRedFlagTargetDate = (nld, cvd) => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  // NLD missing: Target Date = CVD
+  if (!isValidDate(nld)) {
+    return isValidDate(cvd) ? new Date(cvd) : null;
+  }
+
+  const nldDate = new Date(nld);
+  nldDate.setHours(0, 0, 0, 0);
+
+  const diffDays = Math.ceil(
+    (nldDate - today) / (1000 * 60 * 60 * 24)
+  );
+
+  // Already within 15 days: Target Date = CVD
+  if (diffDays <= 15) {
+    return isValidDate(cvd) ? new Date(cvd) : null;
+  }
+
+  // More than 15 days: Target Date = NLD minus 15 days
+  const targetDate = new Date(nldDate);
+  targetDate.setDate(targetDate.getDate() - 15);
+  targetDate.setHours(0, 0, 0, 0);
+
+  return targetDate;
+};
+
+
 // Internal controller function - called from updateClient
 const createNoticeTicket = async (client, oldData, session) => {
   const noticeFields = [
@@ -1624,7 +1657,13 @@ const createNoticeTicket = async (client, oldData, session) => {
 
     status: "Open",
     priority: "Medium",
-
+    attachment: [{
+      "url": "https://res.cloudinary.com/ondgytn6/image/upload/v1798538744/Tickets/TKT-2026-2926/deoygoytbnqhted484uw.pdf",
+      "role": "Admin",
+      "uploadedBy": "GPGS",
+      "uploadedAt": "2026-12-29 03:35 PM",
+      "_id": "6b3385f9e643a74c9dbed0d4"
+    }],
     createdBy: "GPGS",
     createdByName: "GPGS",
   };
@@ -1632,6 +1671,77 @@ const createNoticeTicket = async (client, oldData, session) => {
   const [ticket] = await Ticket.create([ticketData], {
     ...(session ? { session } : {}),
   });
+
+
+
+  // ==========================================
+  // AUTOMATIC RED FLAG TICKET CREATION
+  // ==========================================
+
+  const redFlagTargetDate = getRedFlagTargetDate(
+    client.noticeLastDate,
+    client.clientVacatingDate
+  );
+
+  // Check existing open Red Flag ticket to avoid duplicates
+  const existingRedFlagTicket = await Ticket.findOne({
+    title: `Red Flag - ${client.fullName || ""}`,
+    category: "Red Flag",
+    department: "Housekeeping",
+    status: "Open",
+  }).session(session || null);
+
+  if (!existingRedFlagTicket) {
+    const redFlagTicketId = await generateTicketId(session);
+
+    const redFlagDescription = [
+      "🚩Automatic Red Flag Ticket Created",
+      "",
+      "Please follow the Red Flag checklist carefully and ensure that every point is completed in detail and in a timely manner till the bed is booked"
+    ].join("\n");
+
+    const redFlagTicketData = {
+      ticketId: redFlagTicketId,
+
+      propertyId: client.propertyId?._id || client.propertyId,
+
+      dateCreated: new Date(),
+
+      title: `Red Flag - ${client.fullName || ""}`,
+
+      description: redFlagDescription,
+
+      targetDate: redFlagTargetDate,
+
+      bedNo: client.bedId?.bedNo || bed?.bedNo || "",
+      roomNo: client.bedId?.roomNo || bed?.roomNo || "",
+
+      category: "Red Flag",
+      department: "Housekeeping",
+      attachment: [{
+                "url": "https://res.cloudinary.com/ondgytn6/image/upload/v1798542683/Tickets/TKT-2026-0041/lsyybyh6qjk8ung6lbhx.pdf",
+                "role": "Admin",
+                "uploadedBy": "GPGS",
+                "uploadedAt": "2026-12-29 04:41 PM",
+                "_id": "6b33955be643a74c9dbf084b"
+            }],
+
+      status: "Open",
+      priority: "Medium",
+
+      createdBy: "GPGS",
+      createdByName: "GPGS",
+    };
+
+    await Ticket.create([redFlagTicketData], {
+      ...(session ? { session } : {}),
+    });
+  }
+
+  // ==========================================
+  // RED FLAG TICKET CREATION END
+  // ==========================================
+
 
   return ticket;
 };
@@ -4265,6 +4375,134 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
       success: false,
       message: "Failed to fetch client document dashboard statistics",
       error: error.message,
+    });
+  }
+};
+
+
+
+
+exports.exportClientsWithMissingDocuments = async (req, res) => {
+  try {
+    // =====================================
+    // REQUIRED DOCUMENTS
+    // =====================================
+
+    const requiredDocuments = [
+      { key: "photo", label: "Photo" },
+      { key: "aadhaarCard", label: "Aadhaar Card" },
+      { key: "pan", label: "PAN Card" },
+      { key: "collegeIdentification", label: "College ID" },
+      { key: "companyIdentification", label: "Company ID" },
+      { key: "clientRentalAgreement", label: "Rental Agreement" },
+      { key: "clientPoliceNOC", label: "Police NOC" },
+    ];
+
+    // attachments ko optional rakha hai.
+
+    // =====================================
+    // FETCH ALL CLIENTS
+    // =====================================
+
+    const clients = await Client.find({
+      isBookingCancelled: { $ne: true },
+    })
+      .select(
+        "fullName callingNo whatsappNo emailId stayType clientDoj ebDoj monthlyRent depositAmount parkingCharges photo aadhaarCard pan collegeIdentification companyIdentification clientRentalAgreement clientPoliceNOC propertyId bedId isBookingCancelled"
+      )
+      .populate("propertyId", "propertyCode propertyName propertyLocation")
+      .populate("bedId", "roomNo bedNo bedCode")
+      .lean();
+    // =====================================
+    // FILTER CLIENTS WITH MISSING DOCUMENTS
+    // =====================================
+
+    const missingClients = clients
+      .map((client) => {
+        const missingDocuments = requiredDocuments
+          .filter((doc) => {
+            const documents = client[doc.key];
+
+            return !Array.isArray(documents) || documents.length === 0;
+          })
+          .map((doc) => doc.label);
+
+        return {
+          ...client,
+          missingDocuments,
+        };
+      })
+      .filter((client) => client.missingDocuments.length > 0);
+
+    // =====================================
+    // CSV ESCAPE FUNCTION
+    // =====================================
+
+    const escapeCSV = (value) => {
+      if (value === null || value === undefined) return '""';
+
+      const stringValue = String(value).replace(/"/g, '""');
+
+      return `"${stringValue}"`;
+    };
+
+    // =====================================
+    // CSV HEADERS
+    // =====================================
+
+    const headers = [
+      "Client Name",
+      "Calling Number",
+      "Property Code",
+      "Location",
+      "Missing Documents",
+    ];
+
+    // =====================================
+    // CSV ROWS
+    // =====================================
+
+    const rows = missingClients.map((client) => [
+      client.fullName,
+      client.callingNo,
+      client.propertyId?.propertyCode,
+      client.propertyId?.propertyLocation,
+      client.missingDocuments.join(", "),
+
+    ]);
+
+    // =====================================
+    // GENERATE CSV
+    // =====================================
+
+    const csv = [
+      headers.map(escapeCSV).join(","),
+      ...rows.map((row) => row.map(escapeCSV).join(",")),
+    ].join("\n");
+
+    // =====================================
+    // DOWNLOAD CSV
+    // =====================================
+
+    const fileName = `GPGS_Missing_Client_Documents_${new Date().toISOString().split("T")[0]
+      }.csv`;
+
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${fileName}"`
+    );
+
+    // Excel UTF-8 support
+    res.send("\uFEFF" + csv);
+
+  } catch (error) {
+    console.error("Missing Documents Export Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message,
     });
   }
 };

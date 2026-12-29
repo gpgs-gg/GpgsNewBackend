@@ -17,7 +17,8 @@ const {
   generateSingleClientMonthlyRent,
   generateMonthlyRent,
   enableClientLoginController,
-  getClientDocumentDashboardStats
+  getClientDocumentDashboardStats,
+  exportClientsWithMissingDocuments
 } = require("../controllers/ClientController");
 const upload = require("../middleware/uploadMiddleware");
 const {verifyJWT} = require("../middleware/verifyJWT");
@@ -70,6 +71,13 @@ router.patch(
   "/booking/:bookingId/enable-login",
   verifyJWT,
   enableClientLoginController,
+);
+
+
+router.get(
+  "/export/missing-documents",
+  verifyJWT,
+  exportClientsWithMissingDocuments
 );
 
 module.exports = router;
