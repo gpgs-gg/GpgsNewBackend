@@ -12,7 +12,8 @@ const {
   addWorklog,
   getPropertyDropdown,
   deleteMultipleProperties,
-  getPropertyAgreementDashboardStats
+  getPropertyAgreementDashboardStats,
+  exportActivePropertiesWithoutAgreement
 } = require("../controllers/propertyController");
 const { verifyJWT } = require("../middleware/verifyJWT");
 
@@ -43,7 +44,11 @@ router.put(
 router.delete("/:id",verifyJWT, deleteProperty);
 router.delete("/",verifyJWT, deleteMultipleProperties);
 router.post("/:id/worklog",verifyJWT, addWorklog);
-
+router.get(
+  "/export/active-without-agreement",
+  verifyJWT,
+  exportActivePropertiesWithoutAgreement
+);
 // ............
 
 

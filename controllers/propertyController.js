@@ -850,6 +850,121 @@ const getPropertyAgreementDashboardStats = async (req, res) => {
   }
 };
 
+const exportActivePropertiesWithoutAgreement = async (req, res) => {
+  try {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    // Only active properties
+    const properties = await Property.find({
+      status: "Active",
+    }).lean();
+
+    // Missing or expired agreement filter
+    const missingAgreementProperties = properties.filter((property) => {
+      const agreement = property.agreement || {};
+
+      const attachments = agreement.attachment;
+
+      // Agreement attachment missing
+      const isAttachmentMissing =
+        !Array.isArray(attachments) || attachments.length === 0;
+
+      // Agreement expired
+      const endDate = agreement.agreementEndDate
+        ? new Date(agreement.agreementEndDate)
+        : null;
+
+      const isAgreementExpired =
+        !endDate || isNaN(endDate.getTime()) || endDate < today;
+
+      return isAttachmentMissing || isAgreementExpired;
+    });
+
+    const escapeCSV = (value) => {
+      if (value === null || value === undefined) return '""';
+
+      return `"${String(value).replace(/"/g, '""')}"`;
+    };
+
+    const headers = [
+      "Property Code",
+      "Property Location",
+      "Property Address",
+      "Bed Count",
+      "Status",
+      "Agreement Start Date",
+      "Agreement End Date",
+      "Agreement Status",
+      "Agreement Attachment",
+      "Missing Reason",
+    ];
+
+    const rows = missingAgreementProperties.map((property) => {
+      const agreement = property.agreement || {};
+
+      const attachments = agreement.attachment || [];
+
+      const endDate = agreement.agreementEndDate
+        ? new Date(agreement.agreementEndDate)
+        : null;
+
+      const isExpired =
+        !endDate || isNaN(endDate.getTime()) || endDate < today;
+
+      const isAttachmentMissing =
+        !Array.isArray(attachments) || attachments.length === 0;
+
+      const reasons = [];
+
+      if (isAttachmentMissing) {
+        reasons.push("Agreement Attachment Missing");
+      }
+
+      if (isExpired) {
+        reasons.push("Agreement Expired / End Date Missing");
+      }
+
+      return [
+        property.propertyCode,
+        property.propertyLocation,
+        property.propertyAddress,
+        property.bedCount,
+        property.status,
+        agreement.agreementStartDate,
+        agreement.agreementEndDate,
+        agreement.agreementStatus,
+        Array.isArray(attachments) ? attachments.join(", ") : "",
+        reasons.join(", "),
+      ];
+    });
+
+    const csv = [
+      headers.map(escapeCSV).join(","),
+      ...rows.map((row) => row.map(escapeCSV).join(",")),
+    ].join("\n");
+
+    const fileName = `GPGS_Missing_Or_Expired_Agreements_${
+      new Date().toISOString().split("T")[0]
+    }.csv`;
+
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${fileName}"`
+    );
+
+    return res.send("\uFEFF" + csv);
+  } catch (error) {
+    console.error("Property Agreement Export Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
 
 module.exports = {
   createProperty,
@@ -860,5 +975,6 @@ module.exports = {
   addWorklog,
   deleteMultipleProperties,
   getPropertyDropdown,
-  getPropertyAgreementDashboardStats
+  getPropertyAgreementDashboardStats,
+  exportActivePropertiesWithoutAgreement
 };

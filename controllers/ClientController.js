@@ -1719,12 +1719,12 @@ const createNoticeTicket = async (client, oldData, session) => {
       category: "Red Flag",
       department: "Housekeeping",
       attachment: [{
-                "url": "https://res.cloudinary.com/ondgytn6/image/upload/v1798542683/Tickets/TKT-2026-0041/lsyybyh6qjk8ung6lbhx.pdf",
-                "role": "Admin",
-                "uploadedBy": "GPGS",
-                "uploadedAt": "2026-12-29 04:41 PM",
-                "_id": "6b33955be643a74c9dbf084b"
-            }],
+        "url": "https://res.cloudinary.com/ondgytn6/image/upload/v1798542683/Tickets/TKT-2026-0041/lsyybyh6qjk8ung6lbhx.pdf",
+        "role": "Admin",
+        "uploadedBy": "GPGS",
+        "uploadedAt": "2026-12-29 04:41 PM",
+        "_id": "6b33955be643a74c9dbf084b"
+      }],
 
       status: "Open",
       priority: "Medium",
@@ -4381,27 +4381,40 @@ exports.getClientDocumentDashboardStats = async (req, res) => {
 
 
 
-
 exports.exportClientsWithMissingDocuments = async (req, res) => {
   try {
     // =====================================
     // REQUIRED DOCUMENTS
     // =====================================
-
     const requiredDocuments = [
       { key: "photo", label: "Photo" },
-      { key: "aadhaarCard", label: "Aadhaar Card" },
-      { key: "pan", label: "PAN Card" },
-      { key: "collegeIdentification", label: "College ID" },
-      { key: "companyIdentification", label: "Company ID" },
+
+      // Aadhaar OR PAN - Either one required
+      {
+        keys: ["aadhaarCard", "pan"],
+        label: "Aadhaar Card / PAN Card",
+        eitherOne: true,
+      },
+
+      // Company ID OR College ID - Either one required
+      {
+        keys: ["companyIdentification", "collegeIdentification"],
+        label: "Company ID / College ID",
+        eitherOne: true,
+      },
+
       { key: "clientRentalAgreement", label: "Rental Agreement" },
       { key: "clientPoliceNOC", label: "Police NOC" },
     ];
+    // =====================================
+    // CURRENT DATE
+    // =====================================
 
-    // attachments ko optional rakha hai.
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
 
     // =====================================
-    // FETCH ALL CLIENTS
+    // FETCH ALL NON-CANCELLED CLIENTS
     // =====================================
 
     const clients = await Client.find({
@@ -4413,23 +4426,64 @@ exports.exportClientsWithMissingDocuments = async (req, res) => {
       .populate("propertyId", "propertyCode propertyName propertyLocation")
       .populate("bedId", "roomNo bedNo bedCode")
       .lean();
+
     // =====================================
-    // FILTER CLIENTS WITH MISSING DOCUMENTS
+    // CHECK MISSING DOCUMENTS + AGREEMENT EXPIRY
     // =====================================
 
     const missingClients = clients
       .map((client) => {
         const missingDocuments = requiredDocuments
           .filter((doc) => {
+            if (doc.eitherOne) {
+              return !doc.keys.some((key) => {
+                const value = client[key];
+
+                return Array.isArray(value)
+                  ? value.length > 0
+                  : Boolean(value);
+              });
+            }
+
             const documents = client[doc.key];
 
             return !Array.isArray(documents) || documents.length === 0;
           })
           .map((doc) => doc.label);
 
+        // =====================================
+        // RENTAL AGREEMENT EXPIRY CHECK
+        // =====================================
+
+        const rentalAgreements = client.clientRentalAgreement;
+
+        let isAgreementExpired = false;
+
+        if (Array.isArray(rentalAgreements)) {
+          isAgreementExpired = rentalAgreements.some((agreement) => {
+            const endDate = agreement?.agreementEndDate;
+
+            if (!endDate) return false;
+
+            const parsedDate = new Date(endDate);
+
+            if (isNaN(parsedDate.getTime())) return false;
+
+            parsedDate.setHours(0, 0, 0, 0);
+
+            return parsedDate < today;
+          });
+        }
+
+        // Add expiry reason
+        if (isAgreementExpired) {
+          missingDocuments.push("Rental Agreement Expired");
+        }
+
         return {
           ...client,
           missingDocuments,
+          isAgreementExpired,
         };
       })
       .filter((client) => client.missingDocuments.length > 0);
@@ -4439,7 +4493,9 @@ exports.exportClientsWithMissingDocuments = async (req, res) => {
     // =====================================
 
     const escapeCSV = (value) => {
-      if (value === null || value === undefined) return '""';
+      if (value === null || value === undefined) {
+        return '""';
+      }
 
       const stringValue = String(value).replace(/"/g, '""');
 
@@ -4456,6 +4512,7 @@ exports.exportClientsWithMissingDocuments = async (req, res) => {
       "Property Code",
       "Location",
       "Missing Documents",
+      "Agreement Expired",
     ];
 
     // =====================================
@@ -4468,7 +4525,7 @@ exports.exportClientsWithMissingDocuments = async (req, res) => {
       client.propertyId?.propertyCode,
       client.propertyId?.propertyLocation,
       client.missingDocuments.join(", "),
-
+      client.isAgreementExpired ? "Yes" : "No",
     ]);
 
     // =====================================
@@ -4477,7 +4534,9 @@ exports.exportClientsWithMissingDocuments = async (req, res) => {
 
     const csv = [
       headers.map(escapeCSV).join(","),
-      ...rows.map((row) => row.map(escapeCSV).join(",")),
+      ...rows.map((row) =>
+        row.map(escapeCSV).join(",")
+      ),
     ].join("\n");
 
     // =====================================
@@ -4487,7 +4546,10 @@ exports.exportClientsWithMissingDocuments = async (req, res) => {
     const fileName = `GPGS_Missing_Client_Documents_${new Date().toISOString().split("T")[0]
       }.csv`;
 
-    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader(
+      "Content-Type",
+      "text/csv; charset=utf-8"
+    );
 
     res.setHeader(
       "Content-Disposition",
@@ -4495,7 +4557,7 @@ exports.exportClientsWithMissingDocuments = async (req, res) => {
     );
 
     // Excel UTF-8 support
-    res.send("\uFEFF" + csv);
+    return res.send("\uFEFF" + csv);
 
   } catch (error) {
     console.error("Missing Documents Export Error:", error);
@@ -4506,3 +4568,4 @@ exports.exportClientsWithMissingDocuments = async (req, res) => {
     });
   }
 };
+
